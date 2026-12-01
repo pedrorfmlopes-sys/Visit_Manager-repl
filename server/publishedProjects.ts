@@ -1,4 +1,4 @@
-import { publicationFeed, type ContactKind, type PublishedProject } from '../shared/publishedProjects';
+import { entityProjectIndex, type EntityProjectSummary, publicationFeed, type ContactKind, type PublishedProject } from '../shared/publishedProjects';
 
 export interface DirectoryContact {
   kind: ContactKind;
@@ -23,4 +23,9 @@ export function projectPublications(
     if (scope.localId && !participants.some(p => p.kind === scope.kind && p.id === scope.localId)) return [];
     return [{...project, participants}];
   });
+}
+
+export function entityProjectSummaries(index:unknown,contactIds:Set<string>,followerIds:Set<string>):EntityProjectSummary[] {
+  return entityProjectIndex.parse(index).items.map(p=>({id:p.id,name:p.name,reference:p.reference,
+    access:followerIds.has(p.id)?'followers':contactIds.has(p.id)?'contacts':'restricted'}));
 }

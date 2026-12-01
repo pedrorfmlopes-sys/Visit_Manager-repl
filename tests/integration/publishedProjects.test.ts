@@ -50,6 +50,11 @@ test('published projects apply the sales user grants to the list, detail, client
     res.json({items:keys.length?[{id:'obra',name:'Obra partilhada',status:'active',phase:'Execução',totalUnfiltered:91,
       participants,objects:[...(keys.includes('A')?[single]:[]),...(shared?[joint]:[])]}]:[]});
   });
+  invoice.post('/integrations/visit-manager/v1/entity-projects',(req,res)=>{
+    assert.equal(req.body.entityId,'A');
+    res.json({items:[{id:'locked',name:'Obra sem partilha',reference:'L-1',description:'PRIVATE',objects:[pdf]},
+      {id:'obra',name:'Obra identificada',reference:'A-1',status:'private'}]});
+  });
   const remote=await serve(invoice);
   let visit: Awaited<ReturnType<typeof serve>>|undefined;
   try {
@@ -79,6 +84,15 @@ test('published projects apply the sales user grants to the list, detail, client
     const download='?projectId=obra&objectType=document&download=joint';
     assert.deepEqual(await read(),[]);
     await service.grant('admin','sales','entity',local.A,'granted');
+    const indexUrl=visit.url+'/api/contact-access/entity-projects?kind=entity&localId='+local.A;
+    const indexResponse=await fetch(indexUrl);assert.equal(indexResponse.status,200);
+    assert.match(indexResponse.headers.get('cache-control')!,/no-store/);
+    assert.deepEqual(await indexResponse.json(),{items:[
+      {id:'locked',name:'Obra sem partilha',reference:'L-1',access:'restricted'},
+      {id:'obra',name:'Obra identificada',reference:'A-1',access:'contacts'},
+    ]});
+    assert.equal((await fetch(indexUrl+'&download=joint')).status,400);
+    assert.equal((await fetch(visit.url+'/api/contact-access/entity-projects?kind=entity&localId='+local.B)).status,404);
     const justA=await read();
     assert.deepEqual(justA[0].participants,[{kind:'entity',id:local.A,name:'Empresa A',role:'Revendedor'}]);
     assert.deepEqual(justA[0].objects.map((d:any)=>d.id),['only-a']);
@@ -97,6 +111,10 @@ test('published projects apply the sales user grants to the list, detail, client
     const changed=await fetch(endpoint+download);
     assert.equal(changed.status,409);assert.doesNotMatch(await changed.text(),/conjunto|Empresa B|cGRm/);
     assert.deepEqual(await read(),justA);
+    whileReading=async()=>{whileReading=undefined;await service.grant('admin','sales','entity',local.A,'revoked');};
+    const revokedIndex=await fetch(indexUrl);assert.equal(revokedIndex.status,409);
+    assert.doesNotMatch(await revokedIndex.text(),/Obra|PRIVATE|L-1/);
+    assert.equal((await fetch(indexUrl)).status,404);
     await service.grant('admin','sales','entity',local.A,'revoked');
     assert.deepEqual(await read('?projectId=obra'),[]);
   } finally {

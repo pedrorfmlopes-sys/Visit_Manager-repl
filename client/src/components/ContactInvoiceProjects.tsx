@@ -1,6 +1,7 @@
+import {EntityInvoiceProjects} from './EntityInvoiceProjects';
 import {InvoiceFollowedProjects} from './InvoiceFollowedProjects';
 import { useEffect, useState } from 'react';
-import { Link } from 'wouter';
+import { Link,useSearch } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, FileText } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -127,15 +128,17 @@ export function ContactInvoiceProjects(props: Props) {
     if(props.contact || props.embedded)return null;
     return <p role="status">{isLoading?'A consultar permissões…':'A consulta de projetos por contacto está indisponível.'}</p>;
   }
+  if(props.contact?.kind==='entity')return <EntityInvoiceProjects key={JSON.stringify([user.id,user.empresaId,user.role,props.contact.id])} entityId={props.contact.id}/>;
   return <ProjectReader key={JSON.stringify([user.id,user.empresaId,user.role,props.contact?.kind,props.contact?.id,props.projectId])} {...props}/>;
 }
 
 export function ProjectsPage({projectId}:{projectId?:string}) {
   const {isAdmin}=useAuth();
+  const personal=new URLSearchParams(useSearch()).get('acesso')==='seguidores';
   return <main className="mx-auto max-w-5xl space-y-4 p-4 pb-24">
     {projectId && <Link className="text-sm underline" href="/projetos">Voltar à carteira de obras</Link>}
-    {!projectId&&<InvoiceFollowedProjects/>}
-    <details open={Boolean(projectId)}><summary className="cursor-pointer font-semibold">Projetos disponíveis pelos contactos da carteira</summary><ContactInvoiceProjects projectId={projectId}/></details>
+    {(!projectId||personal)&&<InvoiceFollowedProjects projectId={projectId}/>}
+    {!personal&&<details open={Boolean(projectId)}><summary className="cursor-pointer font-semibold">Projetos disponíveis pelos contactos da carteira</summary><ContactInvoiceProjects projectId={projectId}/></details>}
     {isAdmin && <Button asChild variant="outline"><Link href="/admin/invoice-integration">Gerir e importar projetos</Link></Button>}
   </main>;
 }

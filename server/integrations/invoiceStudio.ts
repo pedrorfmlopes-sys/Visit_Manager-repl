@@ -1,7 +1,7 @@
 import {setupInvoiceFollowers} from './invoiceFollowers';
 import {defaultProjectRoles,projectRoleLabel} from '../../shared/projectParticipantRoles';
 import {invoiceProjectDetail,stageProjectImport} from '../invoiceProjectImport';
-import {projectPublications, type DirectoryContact} from '../publishedProjects';
+import {entityProjectSummaries,projectPublications, type DirectoryContact} from '../publishedProjects';
 import {contactKind} from '../../shared/publishedProjects';
 import crypto from 'node:crypto';
 import type { Express } from 'express';
@@ -104,12 +104,13 @@ async function enqueue(company:string, kind:string, sourceId:string, data:any) {
 }
 const projectInput = z.object({name:z.string().trim().min(1).max(300), reference:z.string().max(200).default(''),address:z.string().max(1000).default(''),description:z.string().max(10000).default(''),status:z.enum(['active','completed','archived']).default('active'),participants:z.array(z.object({entityId:z.string(),name:z.string().max(300),role:z.string().trim().min(1).max(100)})).max(100).default([])});
 export function setupInvoiceStudio(app:Express) {
-  setupInvoiceFollowers(app,{query,connection,sourceIdentity,remote,origin});
+  const followers=setupInvoiceFollowers(app,{query,connection,sourceIdentity,remote,origin});
   // Contact-scoped reads are separate from the administrator integration routes.
   // Caller-supplied source identities/contact IDs are never forwarded to Clean.
-  if(process.env.CONTACT_ACCESS_V2==='true') app.get('/api/contact-access/invoice-projects',ensureAuthenticated,async(req:any,res)=>{
+  if(process.env.CONTACT_ACCESS_V2==='true') app.get(['/api/contact-access/invoice-projects','/api/contact-access/entity-projects'],ensureAuthenticated,async(req:any,res)=>{
     res.setHeader('Cache-Control','private, no-store');
     try {
+      const indexOnly=req.path.endsWith('/entity-projects');
       const context=req.userContext,company=context.empresaId;
       if(!company)throw error('Empresa obrigatória.',403);
       const stored=(await query('SELECT identity FROM invoice_directory_sources WHERE empresa_id=$1',[company]))[0];
@@ -129,14 +130,22 @@ export function setupInvoiceStudio(app:Express) {
       };
       const scope=z.object({projectId:z.string().min(1).max(300).optional(),kind:contactKind.optional(),localId:z.string().min(1).max(300).optional()})
         .refine(s=>Boolean(s.kind)===Boolean(s.localId)).parse(req.query);
+      if(indexOnly && (scope.kind!=='entity' || !scope.localId || scope.projectId || req.query.download))throw error('Escolhe uma entidade.',400);
       const selected=await allowedContacts();
-      if(scope.localId && !selected.some(c=>c.kind===scope.kind && c.localId===scope.localId))return res.json({items:[]});
+      if(scope.localId && !selected.some(c=>c.kind===scope.kind && c.localId===scope.localId)){
+        if(indexOnly)throw error('Não foi possível verificar os projetos desta entidade. Confirma o acesso e a importação dos contactos.',404);
+        return res.json({items:[]});
+      }
       const body:any={contacts:selected.map(c=>({kind:c.kind,id:c.sourceId})),projectId:scope.projectId};
       if(req.query.download){body.download=z.string().max(300).parse(req.query.download);body.objectType=z.enum(['document','attachment']).parse(req.query.objectType);}
       if(!selected.length) {
         if(body.download)throw error('Documento indisponível.',404);
         return res.json({items:[]});
       }
+      const entity=indexOnly ? selected.filter(c=>c.kind==='entity' && c.localId===scope.localId) : [];
+      if(indexOnly && entity.length!==1)throw error('Entidade indisponível.',404);
+      const index=indexOnly ? await remote(company,'entity-projects',{entityId:entity[0].sourceId},config) : null;
+      const followed=indexOnly ? await followers.readProjects(req) : [];
       const result=await remote(company,'contact-projects',body,config).catch(e=>{
         if(e.status===403 || e.status===404)throw error('Conteúdo indisponível.',404);
         throw error('Não foi possível consultar os conteúdos partilhados.',502);
@@ -145,7 +154,7 @@ export function setupInvoiceStudio(app:Express) {
       const [freshAllowed,actor,current,source]=await Promise.all([allowedContacts(),getUserContext(req),connection(company),
         query('SELECT identity FROM invoice_directory_sources WHERE empresa_id=$1',[company])]);
       const currentMappings=new Map(freshAllowed.map(c=>[c.kind+':'+c.sourceId,c]));
-      if(actor.empresaId!==company || actor.userRole!==context.userRole || current.base_url!==config.base_url ||
+      if(actor.userId!==context.userId || actor.empresaId!==company || actor.userRole!==context.userRole || current.base_url!==config.base_url ||
          current.token_encrypted!==config.token_encrypted || source[0]?.identity!==stored.identity ||
          selected.some(c=>currentMappings.get(c.kind+':'+c.sourceId)?.localId!==c.localId)) {
         throw error('As permissões mudaram. Atualiza a página.',409);
@@ -157,6 +166,8 @@ export function setupInvoiceStudio(app:Express) {
         res.setHeader('X-Content-Type-Options','nosniff');return res.send(Buffer.from(file.base64,'base64'));
       }
       const confirmed=selected.map(c=>currentMappings.get(c.kind+':'+c.sourceId)!);
+      if(indexOnly)return res.json({items:entityProjectSummaries(index,
+        new Set(projectPublications(result,confirmed,{}).map(p=>p.id)),new Set(followed.map(p=>p.id)))});
       res.json({items:projectPublications(result,confirmed,scope)});
     }catch(e:any){res.status(e instanceof z.ZodError ? 400 : e.status || 500).json({message:e.status?e.message:'Não foi possível consultar os projetos.'});}
   });

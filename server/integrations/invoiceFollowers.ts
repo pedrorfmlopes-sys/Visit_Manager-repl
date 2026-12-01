@@ -10,6 +10,19 @@ export function setupInvoiceFollowers(app:Express,services:{query:(sql:string,ar
  const schema=()=>ready??=(async()=>{await query(`CREATE TABLE IF NOT EXISTS invoice_user_accounts(empresa_id text NOT NULL,user_id text NOT NULL,source_identity text NOT NULL,token_encrypted text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(empresa_id,user_id))`);await query('ALTER TABLE invoice_user_accounts ENABLE ROW LEVEL SECURITY');await query('REVOKE ALL ON invoice_user_accounts FROM PUBLIC');})().catch(e=>{ready=undefined;throw e;});
  const failure=(res:any,e:any)=>res.status(e instanceof z.ZodError?400:e.status||500).json({message:e.status?e.message:'Não foi possível consultar a ligação à tua conta.',linkRequired:e.status===401});
  const writeAllowed=(req:any)=>{let url;try{url=new URL(req.headers.origin);}catch{throw Object.assign(Error('Origem não autorizada.'),{status:403});}if(url.host!==req.headers.host)throw Object.assign(Error('Origem não autorizada.'),{status:403});};
+ async function readProjects(req:any,body:any={},optional=false){
+  const {empresaId:company,userId}=req.userContext;if(!company)throw Object.assign(Error('Empresa obrigatória.'),{status:403});await schema();
+  const config=await connection(company),source=await sourceIdentity(company,config);
+  const account=(await query('SELECT * FROM invoice_user_accounts WHERE empresa_id=$1 AND user_id=$2',[company,userId]))[0];
+  if(!account||account.source_identity!==source){if(optional)return null;throw Object.assign(Error('Liga a tua conta InvoiceStudio para consultar as obras que segues.'),{status:401});}
+  const result=await remote(company,'followed-projects',body,config,decryptSecret(account.token_encrypted)).catch(e=>{
+    if(optional && [401,403].includes(e.status))return null;
+    throw e;
+  });
+  const [fresh,current,stillLinked]=await Promise.all([getUserContext(req),connection(company),query('SELECT token_encrypted,source_identity FROM invoice_user_accounts WHERE empresa_id=$1 AND user_id=$2',[company,userId])]);
+  if(fresh.userId!==userId||fresh.empresaId!==company||current.base_url!==config.base_url||current.token_encrypted!==config.token_encrypted||stillLinked[0]?.token_encrypted!==account.token_encrypted||stillLinked[0]?.source_identity!==source)throw Object.assign(Error('O acesso mudou. Atualiza a página.'),{status:409});
+  return result;
+ }
  app.get('/api/invoice-followers/account',ensureAuthenticated,async(req:any,res)=>{res.setHeader('Cache-Control','private, no-store');try{
   const {empresaId:company,userId}=req.userContext;if(!company)throw Object.assign(Error('Empresa obrigatória.'),{status:403});await schema();const config=await connection(company),source=await sourceIdentity(company,config);
   const row=(await query('SELECT source_identity FROM invoice_user_accounts WHERE empresa_id=$1 AND user_id=$2',[company,userId]))[0];
@@ -27,15 +40,10 @@ export function setupInvoiceFollowers(app:Express,services:{query:(sql:string,ar
   res.json({ok:true});
  }catch(e){failure(res,e);}});
  app.get('/api/invoice-followers/projects',ensureAuthenticated,async(req:any,res)=>{res.setHeader('Cache-Control','private, no-store');try{
-  const {empresaId:company,userId}=req.userContext;if(!company)throw Object.assign(Error('Empresa obrigatória.'),{status:403});await schema();
-  const config=await connection(company),source=await sourceIdentity(company,config);
-  const account=(await query('SELECT * FROM invoice_user_accounts WHERE empresa_id=$1 AND user_id=$2',[company,userId]))[0];
-  if(!account||account.source_identity!==source)return res.status(401).json({message:'Liga a tua conta InvoiceStudio para consultar as obras que segues.',linkRequired:true});
   const body=z.object({projectId:z.string().min(1).max(300).optional(),download:z.string().min(1).max(300).optional(),objectType:z.enum(['document','attachment']).optional()}).parse(req.query);
-  const result=await remote(company,'followed-projects',body,config,decryptSecret(account.token_encrypted));
-  const [fresh,current,stillLinked]=await Promise.all([getUserContext(req),connection(company),query('SELECT token_encrypted,source_identity FROM invoice_user_accounts WHERE empresa_id=$1 AND user_id=$2',[company,userId])]);
-  if(fresh.userId!==userId||fresh.empresaId!==company||current.base_url!==config.base_url||current.token_encrypted!==config.token_encrypted||stillLinked[0]?.token_encrypted!==account.token_encrypted||stillLinked[0]?.source_identity!==source)throw Object.assign(Error('O acesso mudou. Atualiza a página.'),{status:409});
+  const result=await readProjects(req,body);
   if(body.download){const file=z.object({base64:z.string().max(28*1024*1024),mediaType:z.enum(['application/pdf','image/png','image/jpeg']),originalName:z.string().max(500)}).parse(result);res.setHeader('Content-Type',file.mediaType);res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.originalName));return res.send(Buffer.from(file.base64,'base64'));}
   res.json(feed.parse(result));
  }catch(e){failure(res,e);}});
+ return {readProjects:async(req:any)=>{const result=await readProjects(req,{},true);return result ? feed.parse(result).items : [];}};
 }

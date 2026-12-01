@@ -32,3 +32,11 @@ export interface PublishedProject {
   participants: ProjectParticipant[];
   objects: z.infer<typeof publishedDocument>[];
 }
+
+// Restricted entity cards receive only this projection, never hidden detail fields.
+export const entityProjectIndex = z.object({items:z.array(z.object({
+  id:z.string().min(1).max(300),name:z.string(),reference:z.string(),
+}))});
+export type EntityProjectSummary = z.infer<typeof entityProjectIndex>['items'][number] & {
+  access:'restricted'|'contacts'|'followers';
+};
