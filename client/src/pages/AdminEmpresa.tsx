@@ -67,7 +67,7 @@ const updateEmpresaSchema = z.object({
   mostrarMarcasEmVisitas: z.boolean().default(false),
   mostrarGPS: z.boolean().default(false),
   theme: z.enum(["light-business", "dark-pro"]).default("light-business"),
-  uiSettings: z.record(z.any()).optional(),
+  uiSettings: z.record(z.string(), z.any()).optional(),
   // FASE 31-IA-01: OpenAI API Key management
   iaOpenAIApiKey: nullableTextField,
 });

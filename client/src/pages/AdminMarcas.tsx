@@ -37,7 +37,7 @@ export default function AdminMarcas() {
     queryKey: ["/api/admin/marcas"],
   });
 
-  const form = useForm<CreateMarcaForm>({
+  const form = useForm({
     resolver: zodResolver(createMarcaSchema),
     defaultValues: { ativa: true },
   });

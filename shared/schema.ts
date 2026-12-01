@@ -295,46 +295,27 @@ export const passwordResetTokens = pgTable(
 // User settings schema
 export const userSettingsSchema = z
   .object({
-    homePage: z
-      .enum(["dashboard", "hoje", "visitas", "tarefas"])
-      .default("dashboard"),
-    listDensity: z
-      .enum(["comfortable", "compact"])
-      .default("comfortable"),
-    ia: z
-      .object({
-        showVisitSummary: z.boolean().default(true),
-        showTaskSuggestions: z.boolean().default(true),
-        showDashboardInsights: z.boolean().default(true),
-      })
-      .default({})
-      .optional(),
-    notifications: z
-      .object({
-        emailTaskReminders: z.boolean().default(false),
-        emailVisitReminders: z.boolean().default(false),
-      })
-      .default({})
-      .optional(),
-    visitasUi: z
-      .object({
-        showAdvancedFilters: z.boolean().default(true),
-      })
-      .default({})
-      .optional(),
-    onboarding: z
-      .object({
-        seenDashboardTips: z.boolean().default(false),
-        seenVisitsTips: z.boolean().default(false),
-      })
-      .default({})
-      .optional(),
-    entitySearch: z
-      .object({
-        hideAiFallbackPrompt: z.boolean().default(false),
-      })
-      .default({})
-      .optional(),
+    homePage: z.enum(["dashboard", "hoje", "visitas", "tarefas"]),
+    listDensity: z.enum(["comfortable", "compact"]),
+    ia: z.object({
+      showVisitSummary: z.boolean().default(true),
+      showTaskSuggestions: z.boolean().default(true),
+      showDashboardInsights: z.boolean().default(true),
+    }),
+    notifications: z.object({
+      emailTaskReminders: z.boolean().default(false),
+      emailVisitReminders: z.boolean().default(false),
+    }),
+    visitasUi: z.object({
+      showAdvancedFilters: z.boolean().default(true),
+    }),
+    onboarding: z.object({
+      seenDashboardTips: z.boolean().default(false),
+      seenVisitsTips: z.boolean().default(false),
+    }),
+    entitySearch: z.object({
+      hideAiFallbackPrompt: z.boolean().default(false),
+    }),
   })
   .partial()
   .default({});
@@ -569,7 +550,7 @@ export const insertEntidadeSchema = createInsertSchema(entidades)
     pendingEnrichment: true,
   })
   .extend({
-    entidadeTipoId: z.string().uuid().optional().nullable(),
+    entidadeTipoId: z.guid().optional().nullable(),
     latitude: z
       .string()
       .regex(
@@ -851,7 +832,7 @@ export const insertVisitaSchema = createInsertSchema(visitas)
     proximaVisitaStatusData: true,
   })
   .extend({
-    contactosIds: z.array(z.string().uuid()).optional(),
+    contactosIds: z.array(z.guid()).optional(),
   });
 
 export type InsertVisita = z.infer<typeof insertVisitaSchema>;
@@ -1061,9 +1042,9 @@ export const insertLeadSchema = createInsertSchema(leads)
   })
   .extend({
     titulo: z.string().min(1, "Título obrigatório"),
-    entidadeId: z.string().uuid("ID entidade inválido").optional().nullable(),
-    contactoId: z.string().uuid("ID contacto inválido").optional().nullable(),
-    visitaId: z.string().uuid().optional().nullable(),
+    entidadeId: z.guid("ID entidade inválido").optional().nullable(),
+    contactoId: z.guid("ID contacto inválido").optional().nullable(),
+    visitaId: z.guid().optional().nullable(),
     descricao: z.string().optional().nullable(),
     descricaoHtml: z.string().optional().nullable(),
     tipoLead: z.string().optional().nullable(),
@@ -1073,8 +1054,8 @@ export const insertLeadSchema = createInsertSchema(leads)
     moeda: z.string().length(3).default("EUR"),
     responsavelUserId: z.string().optional().nullable(),
     odooLeadId: z.string().optional().nullable(),
-    contactosIds: z.array(z.string().uuid()).optional(),
-    marcasIds: z.array(z.string().uuid()).optional(),
+    contactosIds: z.array(z.guid()).optional(),
+    marcasIds: z.array(z.guid()).optional(),
   });
 
 export type InsertLead = z.infer<typeof insertLeadSchema>;

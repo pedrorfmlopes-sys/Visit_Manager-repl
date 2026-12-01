@@ -23,7 +23,7 @@ const iconOptions = [
   { name: 'Home', label: 'Casa', component: Home },
   { name: 'Handshake', label: 'Parceria', component: Handshake },
   { name: 'Package', label: 'Pacote', component: Package },
-];
+] as const;
 
 export default function AdminEntidadeTipos() {
   const { toast } = useToast();
@@ -102,7 +102,7 @@ export default function AdminEntidadeTipos() {
     form.reset({
       nome: tipo.nome,
       cor: tipo.cor ?? "#3b82f6",
-      icon: tipo.icon ?? "Building2",
+      icon: iconOptions.find(option => option.name === tipo.icon)?.name ?? "Building2",
       ativo: tipo.ativo,
       ordem: tipo.ordem ?? 0,
     });
@@ -166,7 +166,7 @@ export default function AdminEntidadeTipos() {
                       <FormLabel>Cor</FormLabel>
                       <FormControl>
                         <div className="flex gap-2">
-                          <input type="color" {...field} className="w-12 h-10 rounded" />
+                          <input type="color" {...field} value={field.value ?? "#3b82f6"} className="w-12 h-10 rounded" />
                           <span className="text-sm text-muted-foreground">{field.value}</span>
                         </div>
                       </FormControl>

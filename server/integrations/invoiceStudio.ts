@@ -165,7 +165,7 @@ export function setupInvoiceStudio(app:Express) {
   });
   route('post','/directory-import/apply',async(req,c)=>{
     if(process.env.CONTACT_ACCESS_V2!=='true')throw error('Importação ainda indisponível.',404);
-    const id=z.string().uuid().parse(req.body.previewId),preview=importPreviews.get(id);
+    const id=z.guid().parse(req.body.previewId),preview=importPreviews.get(id);
     if(!preview || preview.company!==c || preview.user!==req.userContext.userId || preview.expires<Date.now())throw error('Volta a preparar a importação.',409);
     importPreviews.delete(id);
     const source=await sourceIdentity(c);

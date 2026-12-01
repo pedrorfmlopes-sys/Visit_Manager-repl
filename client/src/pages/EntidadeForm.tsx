@@ -93,7 +93,7 @@ export default function EntidadeForm() {
     enabled: !!entidadeId,
   });
 
-  const form = useForm<InsertEntidade>({
+  const form = useForm({
     resolver: zodResolver(insertEntidadeSchema),
     defaultValues: {
       entidadeTipoId: null,

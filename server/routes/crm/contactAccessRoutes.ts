@@ -80,7 +80,7 @@ export async function registerContactAccessRoutes(app:Express) {
   route('post','/submissions',(req,id)=>service.submit(id,req.body));
   route('post','/requests/:id/decision',(req,id)=>{
     const body=z.object({action:z.enum(['approve','reject','distinct']),recordId:z.string().max(300).optional()}).strict().parse(req.body);
-    return service.decide(id,z.string().uuid().parse(req.params.id),body.action,body.recordId);
+    return service.decide(id,z.guid().parse(req.params.id),body.action,body.recordId);
   });
   route('post','/grants',(req,id)=>{
     const body=z.object({userId:z.string().min(1).max(300),kind:z.enum(['entity','person']),recordId:z.string().min(1).max(300),decision:z.enum(['granted','revoked'])}).strict().parse(req.body);

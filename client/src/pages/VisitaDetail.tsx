@@ -535,7 +535,7 @@ export default function VisitaDetail() {
 
   const tomorrow = addDays(new Date(), 1);
   
-  const form = useForm<InsertTarefa>({
+  const form = useForm({
     resolver: zodResolver(insertTarefaSchema),
     defaultValues: {
       titulo: visita ? `Follow-up visita — ${visita.gabinete?.nome || visita.entidade?.nome || ""}` : "",

@@ -254,7 +254,7 @@ export default function VisitaForm() {
         )} *****</strong></p><p></p><p>${prefillData.resumoVisitaAnterior}</p>`
       : prefillData.resumoVisitaAnterior || "";
 
-  const form = useForm<VisitaFormData>({
+  const form = useForm({
     resolver: zodResolver(visitaFormSchema),
     defaultValues:
       isEdit && existingVisita

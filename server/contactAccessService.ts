@@ -13,7 +13,7 @@ const submission = z.object({
   countryCode: z.string().regex(/^[A-Z]{2}$/).default('PT'),
   jobTitle:z.string().max(255).default(''), notes:z.string().max(10000).default(''),entityId:z.string().min(1).max(300).nullable().default(null),
   entityTypeId:z.string().min(1).max(300).nullable().default(null),proximityAlertsEnabled:z.boolean().default(false),
-  details:z.record(z.string().max(10000).nullable()).default({}).refine(value=>Object.keys(value).every(k=>k in detailFields),'Campos inválidos.'),
+  details:z.record(z.string(),z.string().max(10000).nullable()).default({}).refine(value=>Object.keys(value).every(k=>k in detailFields),'Campos inválidos.'),
 }).strict();
 const fail = (message: string, status = 400): never => { throw Object.assign(new Error(message), {status}); };
 const table = (kind: ContactKind) => kind === 'entity' ? 'entidades' : 'contactos';

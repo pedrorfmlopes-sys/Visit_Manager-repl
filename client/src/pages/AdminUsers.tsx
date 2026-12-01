@@ -45,7 +45,7 @@ export default function AdminUsers() {
     queryKey: ["/api/admin/utilizadores"],
   });
 
-  const form = useForm<CreateUserForm>({
+  const form = useForm({
     resolver: zodResolver(createUserSchema),
     defaultValues: { role: "agent" },
   });
