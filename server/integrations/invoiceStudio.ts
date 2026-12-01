@@ -1,3 +1,5 @@
+import {defaultProjectRoles,projectRoleLabel} from '../../shared/projectParticipantRoles';
+import {invoiceProjectDetail,stageProjectImport} from '../invoiceProjectImport';
 import crypto from 'node:crypto';
 import type { Express } from 'express';
 import { Router } from 'express';
@@ -12,8 +14,9 @@ import {directorySnapshot,importInvoiceDirectory} from '../invoiceDirectoryImpor
 import {beginContactOperation,contactMaintenanceEnabled} from '../contactMaintenance';
 
 const importPreviews=new Map<string,{company:string;user:string;expires:number;fingerprint:string;source:string}>();
-async function sourceIdentity(company:string) {
-  const config=await connection(company),status=await remote(company,'status');
+async function sourceIdentity(company:string, config?:Awaited<ReturnType<typeof connection>>) {
+  config ??= await connection(company);
+  const status=await remote(company,'status',undefined,config);
   const identity=z.object({connectionId:z.string().min(1),organizationId:z.string().min(1),workspaceId:z.string().min(1)}).parse(status.sourceIdentity);
   return JSON.stringify({origin:origin(config.base_url),...identity});
 }
@@ -50,8 +53,8 @@ async function connection(company: string) {
   if (!c?.enabled) throw error('Integração InvoiceStudio desativada.', 409);
   return c;
 }
-async function remote(company: string, path: string, body?: any) {
-  const c = await connection(company);
+async function remote(company: string, path: string, body?: any, configured?: Awaited<ReturnType<typeof connection>>) {
+  const c = configured ?? await connection(company);
   const response = await fetch(origin(c.base_url) + '/integrations/visit-manager/v1/' + path, {
     method: body ? 'POST':'GET', redirect:'error', signal:AbortSignal.timeout(15000),
     headers:{Authorization:'Bearer '+decryptSecret(c.token_encrypted),'X-Visit-Company':company,'Content-Type':'application/json'},
@@ -68,16 +71,21 @@ export async function deliverInvoiceJob(company: string, id: string) {
   const complete=beginContactOperation();
   running.add(company);
   try {
-    await connection(company);
+    const config=await connection(company);
     const j = (await query('SELECT * FROM invoice_jobs WHERE empresa_id=$1 AND id=$2', [company,id]))[0];
     if (!j) throw error('Operação não encontrada.',404);
     if (j.state === 'done') return j.result;
     if (j.state === 'cancelled') throw error('Este envio foi cancelado.',409);
     await query("UPDATE invoice_jobs SET state='sending',attempts=attempts+1,updated_at=now() WHERE id=$1",[id]);
     try {
-      const result = await remote(company,'events',j.payload);
+      if(j.kind==='project' && j.payload.data?.remoteId){
+        const [link]=await query("SELECT snapshot->>'importSource' AS source FROM invoice_project_links WHERE empresa_id=$1 AND project_id=$2 AND snapshot->>'pendingImportJob'=$3",[company,j.source_id,j.id]);
+        if(link?.source && link.source!==await sourceIdentity(company,config))throw error('A origem do projeto mudou. Revê a ligação antes de repetir o envio.',409);
+      }
+      const result = await remote(company,'events',j.payload,config);
       if(j.kind==='project') await query(`INSERT INTO invoice_project_links(empresa_id,project_id,remote_id,snapshot) VALUES($1,$2,$3,$4)
-        ON CONFLICT(empresa_id,project_id) DO UPDATE SET remote_id=excluded.remote_id,snapshot=excluded.snapshot,synced_at=now()`,[company,j.source_id,result.project.id,JSON.stringify(result.project)]);
+        ON CONFLICT(empresa_id,project_id) DO UPDATE SET remote_id=excluded.remote_id,snapshot=(CASE WHEN invoice_project_links.snapshot->>'pendingImportJob'=$5 THEN invoice_project_links.snapshot-'pendingImportJob'
+        ELSE invoice_project_links.snapshot END) || excluded.snapshot,synced_at=now()`,[company,j.source_id,result.project.id,JSON.stringify(result.project),j.id]);
       await query("UPDATE invoice_jobs SET state='done',result=$2,error=NULL,updated_at=now() WHERE id=$1",[id,JSON.stringify(result)]);
       return result;
     } catch(e:any) {
@@ -92,7 +100,7 @@ async function enqueue(company:string, kind:string, sourceId:string, data:any) {
   await query('INSERT INTO invoice_jobs(id,empresa_id,kind,source_id,payload) VALUES($1,$2,$3,$4,$5)',[id,company,kind,sourceId,JSON.stringify({version:1,id,kind,data})]);
   return {id,state:'pending'};
 }
-const projectInput = z.object({name:z.string().trim().min(1).max(300), reference:z.string().max(200).default(''),address:z.string().max(1000).default(''),description:z.string().max(10000).default(''),status:z.enum(['active','completed','archived']).default('active'),participants:z.array(z.object({entityId:z.string(),name:z.string().max(300),role:z.enum(['owner','architect','installer','customer','contractor','other'])})).max(100).default([])});
+const projectInput = z.object({name:z.string().trim().min(1).max(300), reference:z.string().max(200).default(''),address:z.string().max(1000).default(''),description:z.string().max(10000).default(''),status:z.enum(['active','completed','archived']).default('active'),participants:z.array(z.object({entityId:z.string(),name:z.string().max(300),role:z.string().trim().min(1).max(100)})).max(100).default([])});
 export function setupInvoiceStudio(app:Express) {
   // Contact-scoped reads are separate from the administrator integration routes.
   // Caller-supplied source identities/contact IDs are never forwarded to Clean.
@@ -146,6 +154,7 @@ export function setupInvoiceStudio(app:Express) {
     await query(`INSERT INTO invoice_connections(empresa_id,enabled,base_url,public_url,token_encrypted,auto_sync) VALUES($1,$2,$3,$4,$5,$6)
       ON CONFLICT(empresa_id) DO UPDATE SET enabled=excluded.enabled,base_url=excluded.base_url,public_url=excluded.public_url,token_encrypted=excluded.token_encrypted,auto_sync=excluded.auto_sync,updated_at=now()`,[c,body.enabled,baseUrl,publicUrl,token,body.autoSync]);return {ok:true};
   });
+  route('get','/project-roles',async(_req,c)=>({items:await projectRoles(c)}));
   route('post','/test',async(_req,c)=>remote(c,'status'));
   route('post','/directory-import/preview',async(req,c)=>{
     if(process.env.CONTACT_ACCESS_V2!=='true')throw error('Importação ainda indisponível.',404);
@@ -177,7 +186,7 @@ export function setupInvoiceStudio(app:Express) {
     const id=crypto.randomUUID();await query('INSERT INTO commercial_projects(id,empresa_id,name,reference,address,description,status,participants) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,c,b.name,b.reference,b.address,b.description,b.status,JSON.stringify(b.participants)]);return {id,...b};
   });
   route('put','/projects/:id',async(req,c)=>{
-    const b=projectInput.parse(req.body);await validateParticipants(c,b.participants);
+    const b=projectInput.parse(req.body);await validateParticipants(c,b.participants,(await project(c,req.params.id)).participants);
     const rows=await query('UPDATE commercial_projects SET name=$3,reference=$4,address=$5,description=$6,status=$7,participants=$8,updated_at=now() WHERE empresa_id=$1 AND id=$2 RETURNING id',[c,req.params.id,b.name,b.reference,b.address,b.description,b.status,JSON.stringify(b.participants)]);if(!rows.length)throw error('Projeto não encontrado.',404);return {ok:true};
   });
   route('get','/options',async(_req,c)=>({entities:await query('SELECT id,nome FROM entidades WHERE empresa_id=$1 ORDER BY nome',[c]),leads:await query('SELECT id,titulo FROM leads WHERE empresa_id=$1 ORDER BY titulo',[c]),visits:await query('SELECT id,notas AS objetivo FROM visitas WHERE empresa_id=$1 ORDER BY created_at DESC LIMIT 300',[c]),tasks:await query('SELECT id,titulo FROM tarefas WHERE empresa_id=$1 ORDER BY created_at DESC LIMIT 300',[c])}));
@@ -202,10 +211,23 @@ export function setupInvoiceStudio(app:Express) {
   });
   route('get','/remote-projects',async(_req,c)=>remote(c,'projects'));
   route('post','/remote-projects/import',async(req,c)=>{
-    const id=z.string().parse(req.body.id);const p=(await remote(c,'projects')).items.find((x:any)=>x.id===id);if(!p)throw error('Projeto não encontrado.',404);
-    const exists=(await query('SELECT project_id FROM invoice_project_links WHERE empresa_id=$1 AND remote_id=$2',[c,id]))[0];if(exists)return {id:exists.project_id};
-    const local=crypto.randomUUID();await query('INSERT INTO commercial_projects(id,empresa_id,name,reference,address,description) VALUES($1,$2,$3,$4,$5,$6)',[local,c,p.name,p.reference,p.address,p.description]);
-    const job=await enqueue(c,'project',local,{id:local,name:p.name,remoteId:id});await deliverInvoiceJob(c,job.id);return {id:local};
+    const id=z.string().min(1).max(300).parse(req.body.id);
+    const config=await connection(c);
+    let response;
+    try {
+      response=await remote(c,'project-details',{projectId:id},config);
+    } catch (e:any) {
+      if(e.status!==404 || e.message!=='Operação não encontrada.')throw e;
+      const [list,status]=await Promise.all([remote(c,'projects',undefined,config),remote(c,'status',undefined,config)]);
+      const project=list.items.find((p:{id:string})=>p.id===id);
+      if(!project)throw error('Projeto não encontrado.',404);
+      response={project,sourceIdentity:status.sourceIdentity,participants:null,legacyHeaderOnly:true};
+    }
+    const detail=invoiceProjectDetail.parse(response);
+    if(detail.project.id!==id)throw error('O InvoiceStudio devolveu um projeto diferente.',502);
+    const imported=await stageProjectImport(pool,c,origin(config.base_url),detail,process.env.CONTACT_ACCESS_V2==='true');
+    if(imported.jobId)await deliverInvoiceJob(c,imported.jobId);
+    return project(c,imported.id);
   });
   route('post','/projects/:id/request',async(req,c)=>{
     await assertEmpresaModuleEnabled(c,'leads').catch(()=>{throw error('Módulo oportunidades desativado.',403);});
@@ -228,4 +250,27 @@ export function setupInvoiceStudio(app:Express) {
   },60000);timer.unref();
 }
 async function project(company:string,id:string){const row=(await query('SELECT * FROM commercial_projects WHERE empresa_id=$1 AND id=$2',[company,id]))[0];if(!row)throw error('Projeto não encontrado.',404);return row;}
-async function validateParticipants(company:string,items:any[]){for(const p of items){if(!(await query('SELECT id FROM entidades WHERE empresa_id=$1 AND id=$2',[company,p.entityId])).length)throw error('Participante fora da empresa.',403);}}
+async function projectRoles(company:string) {
+  const enabled=(await query('SELECT enabled FROM invoice_connections WHERE empresa_id=$1',[company]))[0]?.enabled;
+  if(enabled){
+    try{
+      const status=await remote(company,'status');
+      const roles=z.array(z.string().trim().min(1).max(100)).min(1).safeParse(status.projectRoles);
+      if(roles.success)return roles.data;
+    }catch{ /* Local project editing remains available when the connection is offline. */ }
+  }
+  return defaultProjectRoles;
+}
+
+type LocalParticipant = {entityId:string; role:string};
+async function validateParticipants(company:string,items:LocalParticipant[],previous:LocalParticipant[] = []){
+  if(!items.length)return;
+  const ids=Array.from(new Set(items.map(item=>item.entityId)));
+  const entities=await query('SELECT id FROM entidades WHERE empresa_id=$1 AND id=ANY($2::varchar[])',[company,ids]);
+  if(entities.length!==ids.length)throw error('Participante fora da empresa.',403);
+  const added=items.filter(item=>!previous.some(old=>old.entityId===item.entityId && old.role===item.role));
+  if(added.length){
+    const roles=await projectRoles(company);
+    if(added.some(item=>!roles.includes(projectRoleLabel(item.role))))throw error('Papel de interveniente inválido.');
+  }
+}

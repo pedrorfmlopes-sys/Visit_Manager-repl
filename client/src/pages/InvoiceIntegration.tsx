@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import {defaultProjectRoles,projectRoleLabel} from '@shared/projectParticipantRoles';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,14 +11,29 @@ export default function InvoiceIntegration(){
  const [projects,setProjects]=useState<any[]>([]),[jobs,setJobs]=useState<any[]>([]),[remoteProjects,setRemoteProjects]=useState<any[]>([]),[requests,setRequests]=useState<any[]>([]);
  const [options,setOptions]=useState<any>({entities:[],leads:[],visits:[],tasks:[]});
  const [selected,setSelected]=useState<any>(null),[form,setForm]=useState({...blank}),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
- const [entityId,setEntityId]=useState(''),[role,setRole]=useState('architect'),[leadId,setLeadId]=useState(''),[remoteId,setRemoteId]=useState('');
+ const [entityId,setEntityId]=useState(''),[role,setRole]=useState('Arquiteto'),[leadId,setLeadId]=useState(''),[remoteId,setRemoteId]=useState('');
+ const [roles,setRoles]=useState(defaultProjectRoles);
+ const [savedConnectionVersion,setSavedConnectionVersion]=useState(0);
  const [importPreview,setImportPreview]=useState<any>(null);
  const [links,setLinks]=useState<any[]>([]),[objectType,setObjectType]=useState('visit'),[objectId,setObjectId]=useState('');
  async function load(){const [s,p,j,o]=await Promise.all([api('settings'),api('projects'),api('jobs'),api('options')]);setSettings({...s,token:''});setProjects(p.items);setJobs(j.items);setOptions(o);}
+ useEffect(()=>{
+   let active=true;
+   api('project-roles').then(({items})=>{
+     if(active){setRoles(items);setRole(value=>items.includes(value)?value:items[0]);}
+   }).catch(()=>{});
+   return ()=>{active=false;};
+ },[savedConnectionVersion]);
  useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
  async function action(fn:()=>Promise<any>,success='Operação concluída.'){setBusy(true);setMessage('');try{await fn();await load();setMessage(success);}catch(e:any){setMessage(e.message);}finally{setBusy(false);}}
  async function choose(p:any){setSelected(p);setForm(p?{...p}: {...blank,participants:[]});setRemoteId('');setLinks(p?(await api('projects/'+p.id+'/links')).items:[]);}
  async function send(path:string,body:any){const j=await api(path,body);await api('jobs/'+j.id+'/retry',{});}
+ const linkedProject=projects.find(p=>p.id===selected?.id);
+ const imported=linkedProject?.snapshot?.invoiceParticipants as {id:string;name:string;role:string;localEntityId:string|null}[] | null | undefined;
+ const hasImported=(id:string,label:string)=>imported?.some(p=>p.localEntityId===id && p.role===label);
+ async function importProject(id:string){
+   await choose(await api('remote-projects/import',{id}));
+ }
  const field=(key:string,label:string)=><label className="block space-y-1" key={key}><span>{label}</span><Input value={(form as any)[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/></label>;
  return <div className="mx-auto max-w-5xl space-y-6 p-4 pb-24"><h1 className="text-2xl font-bold">Projetos e InvoiceStudio</h1><p>Projetos locais e ligação opcional ao InvoiceStudioClean.</p>
  <p role="status" className="rounded border p-3" aria-live="polite">{message || 'Pronto.'}</p>
@@ -28,7 +44,7 @@ export default function InvoiceIntegration(){
  <label className="block">Endereço para abrir no navegador<Input value={settings.publicUrl} onChange={e=>setSettings({...settings,publicUrl:e.target.value})}/></label>
  <label className="block">Chave da integração<Input type="password" autoComplete="new-password" value={settings.token} placeholder={settings.hasToken?'Chave guardada; deixa vazio para manter':''} onChange={e=>setSettings({...settings,token:e.target.value})}/></label>
  <label className="block"><input type="checkbox" checked={settings.autoSync} onChange={e=>setSettings({...settings,autoSync:e.target.checked})}/> Repetir automaticamente envios pendentes (até 5 tentativas)</label>
- <div className="flex gap-2"><Button disabled={busy} onClick={()=>action(()=>api('settings',settings,'PUT'),'Configuração guardada.')}>Guardar ligação</Button><Button variant="outline" disabled={busy || !settings.enabled} onClick={()=>action(()=>api('test',{}),'Ligação validada.')}>Testar ligação</Button>{settings.publicUrl&&<a href={settings.publicUrl} target="_blank" rel="noreferrer">Abrir InvoiceStudio</a>}</div>
+ <div className="flex gap-2"><Button disabled={busy} onClick={()=>action(async()=>{await api('settings',settings,'PUT');setSavedConnectionVersion(v=>v+1);},'Configuração guardada.')}>Guardar ligação</Button><Button variant="outline" disabled={busy || !settings.enabled} onClick={()=>action(()=>api('test',{}),'Ligação validada.')}>Testar ligação</Button>{settings.publicUrl&&<a href={settings.publicUrl} target="_blank" rel="noreferrer">Abrir InvoiceStudio</a>}</div>
  </CardContent></Card>
  <Card><CardHeader><CardTitle>Entidades e contactos</CardTitle></CardHeader><CardContent className="space-y-3">
  {settings.contactAccessAvailable && <><p>Importar os contactos do InvoiceStudio mantém os dados originais e as autorizações existentes. Os novos contactos ficam inicialmente disponíveis apenas aos administradores.</p>
@@ -44,9 +60,12 @@ export default function InvoiceIntegration(){
  <div className="grid gap-3 md:grid-cols-2">{field('name','Nome')}{field('reference','Referência')}{field('address','Localização')}{field('description','Descrição')}</div>
  <label>Estado <select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}><option value="active">Ativo</option><option value="completed">Concluído</option><option value="archived">Arquivado</option></select></label>
  <h3 className="font-semibold">Entidades envolvidas</h3><p>Seleciona a entidade acima e o seu papel no projeto.</p>
- <select aria-label="Papel no projeto" value={role} onChange={e=>setRole(e.target.value)}>{[['owner','Dono de obra'],['architect','Arquiteto'],['installer','Instalador'],['customer','Cliente'],['contractor','Construtor'],['other','Outro']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
- <Button variant="outline" disabled={!entityId} onClick={()=>setForm({...form,participants:[...form.participants.filter(p=>p.entityId!==entityId || p.role!==role),{entityId,name:options.entities.find((e:any)=>e.id===entityId)?.nome,role}]})}>Adicionar participante</Button>
- {form.participants.map((p:any,i:number)=><p key={p.entityId+':'+p.role}>{p.name} · {({owner:'Dono de obra',architect:'Arquiteto',installer:'Instalador',customer:'Cliente',contractor:'Construtor',other:'Outro'} as Record<string,string>)[p.role] || p.role} <button onClick={()=>setForm({...form,participants:form.participants.filter((_,j)=>j!==i)})}>Remover</button></p>)}
+ <select aria-label="Papel no projeto" value={role} onChange={e=>setRole(e.target.value)}>{roles.map(label=><option key={label} value={label}>{label}</option>)}</select>
+ <Button variant="outline" disabled={!entityId || hasImported(entityId,role)} onClick={()=>setForm({...form,participants:[...form.participants.filter(p=>p.entityId!==entityId || projectRoleLabel(p.role)!==role),{entityId,name:options.entities.find((e:any)=>e.id===entityId)?.nome,role}]})}>Adicionar participante</Button>
+ {imported===null && <p>{linkedProject?.snapshot?.legacyHeaderOnly ? 'Atualiza o InvoiceStudio para consultar os intervenientes deste projeto.' : 'A ligação permite importar a ficha do projeto. É necessária permissão de leitura de contactos para incluir intervenientes.'}</p>}
+ {imported?.filter(p=>!form.participants.some(local=>local.entityId===p.localEntityId && projectRoleLabel(local.role)===p.role)).map(p=>
+   <p key={p.id}>{p.name} · {p.role} <small>(InvoiceStudio)</small></p>)}
+ {form.participants.map((p:any,i:number)=><p key={p.entityId+':'+p.role}>{p.name} · {projectRoleLabel(p.role)} <button onClick={()=>setForm({...form,participants:form.participants.filter((_,j)=>j!==i)})}>Remover</button></p>)}
  <Button disabled={busy || !form.name.trim()} onClick={()=>action(async()=>{const r=await api(selected?'projects/'+selected.id:'projects',form,selected?'PUT':'POST');await choose({...form,id:selected?.id || r.id});},'Projeto guardado localmente.')}>Guardar projeto</Button>
  {selected&&<div className="space-y-3 border-t pt-4"><h3 className="font-semibold">Atividade associada</h3>
  <select aria-label="Oportunidade" value={leadId} onChange={e=>setLeadId(e.target.value)}><option value="">Selecionar oportunidade</option>{options.leads.map((l:any)=><option key={l.id} value={l.id}>{l.titulo}</option>)}</select>
@@ -59,7 +78,7 @@ export default function InvoiceIntegration(){
  {projects.find(p=>p.id===selected.id)?.remote_id && settings.publicUrl && <a className="block underline" target="_blank" rel="noreferrer" href={settings.publicUrl+'/?page=projects&projectId='+encodeURIComponent(projects.find(p=>p.id===selected.id).remote_id)}>Abrir projeto no InvoiceStudio</a>}
  <Button disabled={busy || !settings.enabled || !leadId} onClick={()=>action(()=>send('projects/'+selected.id+'/request',{leadId}),'Pedido de proposta enviado.')}>Pedir proposta para a oportunidade</Button>
  </div>}
- <div className="border-t pt-3"><Button variant="outline" disabled={busy || !settings.enabled} onClick={()=>action(async()=>setRemoteProjects((await api('remote-projects')).items))}>Procurar projetos para importar</Button>{remoteProjects.map(p=><p key={p.id}>{p.name} <button disabled={busy} onClick={()=>action(()=>api('remote-projects/import',{id:p.id}),'Projeto importado e associado.')}>Importar para o Visit Manager</button></p>)}</div>
+ <div className="border-t pt-3"><Button variant="outline" disabled={busy || !settings.enabled} onClick={()=>action(async()=>setRemoteProjects((await api('remote-projects')).items))}>Procurar projetos para importar</Button>{remoteProjects.map(p=><p key={p.id}>{p.name} <button disabled={busy} onClick={()=>action(()=>importProject(p.id),'Ficha do projeto atualizada.')}>{projects.some(local=>local.remote_id===p.id)?'Atualizar intervenientes':'Importar para o Visit Manager'}</button></p>)}</div>
  </CardContent></Card>
  <Card><CardHeader><CardTitle>Propostas recebidas</CardTitle></CardHeader><CardContent><Button disabled={busy || !settings.enabled} onClick={()=>action(async()=>setRequests((await api('proposals')).items))}>Atualizar propostas</Button>{requests.map(r=><div key={r.id} className="border-t py-3"><strong>{r.title}</strong><p>{r.status}</p>{r.proposals.map((p:any)=><p key={p.id}><a className="underline" target="_blank" rel="noreferrer" href={settings.publicUrl+'/?page=proposals&proposalId='+encodeURIComponent(p.id)}>{p.number}</a> · {p.status} · {p.amount ?? 'Valor não disponível'} {p.currency}</p>)}</div>)}</CardContent></Card>
  <Card><CardHeader><CardTitle>Histórico de sincronização</CardTitle></CardHeader><CardContent>{jobs.map(j=><div key={j.id} className="border-t py-2"><p>{j.kind} · {j.state} · {j.attempts} tentativa(s)</p>{j.error&&<p>{j.error}</p>}{j.state!=='done'&&<Button variant="outline" disabled={busy || !settings.enabled} onClick={()=>action(()=>api('jobs/'+j.id+'/retry',{}))}>Repetir envio</Button>}</div>)}</CardContent></Card>
