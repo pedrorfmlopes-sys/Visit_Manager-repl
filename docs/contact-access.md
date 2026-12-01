@@ -10,6 +10,8 @@
 - Um utilizador vê os contactos que criou ou que lhe foram autorizados. Uma revogação explícita prevalece sobre a criação. Os contactos importados não concedem acesso automaticamente.
 - Criar um possível duplicado gera um pedido e um aviso na aplicação para os administradores. A correspondência considera nome normalizado, email, NIF e telefone, incluindo o segundo número importado. O utilizador recebe apenas o estado do pedido. Um administrador autoriza o contacto existente, recusa ou confirma que se trata de um contacto diferente.
 - Os projetos continuam no Invoice. Os seus títulos e conteúdos só surgem no VisitManager após revisão/publicação por um administrador interno do Invoice, respeitando também as permissões existentes. Um documento com vários contactos exige acesso a todos. Conteúdo alterado precisa de nova revisão.
+- A carteira em **Projetos**, a ficha da obra e os projetos na ficha de cada cliente usam estas mesmas publicações. Os totais contam apenas os documentos visíveis. O filtro de cliente usa os intervenientes partilhados e a correspondência do diretório autorizado. Um nome igual numa ficha local não concede acesso.
+- Em **Definições → Integrações → InvoiceStudio**, o administrador pode guardar e testar a ligação. **Projetos → Gerir e importar projetos** abre a gestão administrativa.
 - Visitas e tarefas com contactos ocultos ficam integralmente ocultas. URLs diretos, anexos, pesquisa e relatórios aplicam a mesma restrição.
 - Neste modo, é necessária ligação à Internet para consultar os contactos e projetos protegidos. Cópias antigas de respostas do servidor são removidas do armazenamento offline; rascunhos locais e a fila de envio são preservados.
 

@@ -79,6 +79,7 @@ export function BottomNav() {
   const isEntitiesActive = location.startsWith("/entidades");
   const isVisitsActive = location.startsWith("/visitas");
   const isMoreActive = [
+    "/projetos",
     "/contactos",
     "/tarefas",
     "/planeamento",
@@ -117,6 +118,7 @@ export function BottomNav() {
   ];
 
   const moreItems: DrawerItem[] = [
+    { path: "/projetos", icon: Building2, label: "Projetos", testId: "mobile-more-projetos" },
     {
       path: "/planeamento",
       icon: CalendarRange,

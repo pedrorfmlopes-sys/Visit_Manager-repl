@@ -23,6 +23,7 @@ import AdminUsers from "@/pages/AdminUsers";
 import AdminMarcas from "@/pages/AdminMarcas";
 import { MicrosoftIntegrationCard } from "@/components/integrations/MicrosoftIntegrationCard";
 import { OdooCrmBlock } from "@/components/integrations/OdooCrmBlock";
+import { InvoiceConnectionSettings } from "@/components/integrations/InvoiceConnectionSettings";
 import { CountrySelect } from "@/components/CountrySelect";
 import {
   DEFAULT_ENTITY_RESEARCH_SETTINGS,
@@ -93,7 +94,7 @@ const SECTIONS = [
   { id: "visitas", label: "Visitas & Tarefas", icon: Calendar },
   { id: "ia", label: "IA & Produtividade", icon: Lightbulb },
   { id: "alertas", label: "Alertas & Relatórios", icon: Bell },
-  { id: "apis-keys", label: "APIs & Keys", icon: Code },
+  { id: "apis-keys", label: "Integrações", icon: Code },
 ] as const;
 
 type SectionId = typeof SECTIONS[number]["id"];
@@ -111,7 +112,8 @@ export default function AdminEmpresa() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionId>("empresa");
+  const [activeSection, setActiveSection] = useState<SectionId>(() =>
+    new URLSearchParams(window.location.search).get("secao") === "integracoes" ? "apis-keys" : "empresa");
   const [savingModules, setSavingModules] = useState(false);
   // FASE 31-IA-01: Manage OpenAI API Key UI state
   const [showOpenAIKeyInput, setShowOpenAIKeyInput] = useState(false);
@@ -2190,6 +2192,7 @@ export default function AdminEmpresa() {
                 </Button>
               </form>
             </Form>
+            {activeSection === "apis-keys" && <div className="mt-6"><InvoiceConnectionSettings /></div>}
           </CardContent>
         </Card>
       </div>

@@ -1,3 +1,4 @@
+import { ContactInvoiceProjects } from '@/components/ContactInvoiceProjects';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
 import { ArrowLeft, MapPin, Phone, Mail, Globe, Edit, Building2, Users, UserCircle, Calendar, Sparkles, Linkedin, Facebook, Instagram, Share2, MessageCircle, Link as LinkIcon, Copy, FileText, Bell, AlertCircle, Download, Trash2, Store, Factory, Home, Handshake, Package, Briefcase, Flag, Plus, RefreshCw } from "lucide-react";
@@ -721,6 +722,7 @@ export default function EntidadeDetail() {
           </Alert>
         )}
 
+        {entidadeId && <ContactInvoiceProjects contact={{kind:'entity',id:entidadeId}}/>}
         {/* FASE CRM-LEADS-ENT-CONTACTO-STEP1: Leads desta entidade */}
         {leadsEnabled && (
           <Card data-testid="card-leads-entidade">

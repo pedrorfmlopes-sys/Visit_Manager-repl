@@ -35,6 +35,7 @@ export function TabletNavRail() {
       destructive: tarefasAtrasadas > 0,
     },
     { path: "/planeamento", icon: CalendarRange, label: "Plano" },
+    { path: "/projetos", icon: Building2, label: "Projetos" },
     ...(isModuleEnabled("leads")
       ? [
           {

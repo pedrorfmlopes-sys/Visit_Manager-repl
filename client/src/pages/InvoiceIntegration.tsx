@@ -13,7 +13,6 @@ export default function InvoiceIntegration(){
  const [selected,setSelected]=useState<any>(null),[form,setForm]=useState({...blank}),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [entityId,setEntityId]=useState(''),[role,setRole]=useState('Arquiteto'),[leadId,setLeadId]=useState(''),[remoteId,setRemoteId]=useState('');
  const [roles,setRoles]=useState(defaultProjectRoles);
- const [savedConnectionVersion,setSavedConnectionVersion]=useState(0);
  const [importPreview,setImportPreview]=useState<any>(null);
  const [links,setLinks]=useState<any[]>([]),[objectType,setObjectType]=useState('visit'),[objectId,setObjectId]=useState('');
  async function load(){const [s,p,j,o]=await Promise.all([api('settings'),api('projects'),api('jobs'),api('options')]);setSettings({...s,token:''});setProjects(p.items);setJobs(j.items);setOptions(o);}
@@ -23,7 +22,7 @@ export default function InvoiceIntegration(){
      if(active){setRoles(items);setRole(value=>items.includes(value)?value:items[0]);}
    }).catch(()=>{});
    return ()=>{active=false;};
- },[savedConnectionVersion]);
+ },[]);
  useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
  async function action(fn:()=>Promise<any>,success='Operação concluída.'){setBusy(true);setMessage('');try{await fn();await load();setMessage(success);}catch(e:any){setMessage(e.message);}finally{setBusy(false);}}
  async function choose(p:any){setSelected(p);setForm(p?{...p}: {...blank,participants:[]});setRemoteId('');setLinks(p?(await api('projects/'+p.id+'/links')).items:[]);}
@@ -35,17 +34,9 @@ export default function InvoiceIntegration(){
    await choose(await api('remote-projects/import',{id}));
  }
  const field=(key:string,label:string)=><label className="block space-y-1" key={key}><span>{label}</span><Input value={(form as any)[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/></label>;
- return <div className="mx-auto max-w-5xl space-y-6 p-4 pb-24"><h1 className="text-2xl font-bold">Projetos e InvoiceStudio</h1><p>Projetos locais e ligação opcional ao InvoiceStudioClean.</p>
+ return <div className="mx-auto max-w-5xl space-y-6 p-4 pb-24"><h1 className="text-2xl font-bold">Gestão de projetos</h1><Link className="underline" href="/projetos">Voltar à carteira de obras</Link>
  <p role="status" className="rounded border p-3" aria-live="polite">{message || 'Pronto.'}</p>
- <Card><CardHeader><CardTitle>Integrações da empresa</CardTitle></CardHeader><CardContent className="space-y-3">
- <p>Empresa: <code>{settings.companyId}</code></p><p><Link href="/admin/empresa">Configurar Odoo nas definições da empresa</Link>. Odoo e InvoiceStudio podem estar ativos ao mesmo tempo.</p>
- <label className="block"><input type="checkbox" checked={settings.enabled} onChange={e=>setSettings({...settings,enabled:e.target.checked})}/> Ativar InvoiceStudioClean</label>
- <label className="block">Endereço do servidor<Input value={settings.baseUrl} onChange={e=>setSettings({...settings,baseUrl:e.target.value})} placeholder="https://invoice.exemplo.pt"/></label>
- <label className="block">Endereço para abrir no navegador<Input value={settings.publicUrl} onChange={e=>setSettings({...settings,publicUrl:e.target.value})}/></label>
- <label className="block">Chave da integração<Input type="password" autoComplete="new-password" value={settings.token} placeholder={settings.hasToken?'Chave guardada; deixa vazio para manter':''} onChange={e=>setSettings({...settings,token:e.target.value})}/></label>
- <label className="block"><input type="checkbox" checked={settings.autoSync} onChange={e=>setSettings({...settings,autoSync:e.target.checked})}/> Repetir automaticamente envios pendentes (até 5 tentativas)</label>
- <div className="flex gap-2"><Button disabled={busy} onClick={()=>action(async()=>{await api('settings',settings,'PUT');setSavedConnectionVersion(v=>v+1);},'Configuração guardada.')}>Guardar ligação</Button><Button variant="outline" disabled={busy || !settings.enabled} onClick={()=>action(()=>api('test',{}),'Ligação validada.')}>Testar ligação</Button>{settings.publicUrl&&<a href={settings.publicUrl} target="_blank" rel="noreferrer">Abrir InvoiceStudio</a>}</div>
- </CardContent></Card>
+ <Link className="underline" href="/admin/empresa?secao=integracoes">Configurar a ligação em Definições</Link>
  <Card><CardHeader><CardTitle>Entidades e contactos</CardTitle></CardHeader><CardContent className="space-y-3">
  {settings.contactAccessAvailable && <><p>Importar os contactos do InvoiceStudio mantém os dados originais e as autorizações existentes. Os novos contactos ficam inicialmente disponíveis apenas aos administradores.</p>
  <Button variant="outline" disabled={busy || !settings.enabled} onClick={()=>action(async()=>setImportPreview(await api('directory-import/preview',{})),'Pré-visualização preparada.')}>Preparar importação do InvoiceStudio</Button>

@@ -40,7 +40,7 @@ export default function ContactAccess() {
     <h1 className="text-2xl font-bold">Contactos e autorizações</h1>
     <p>{isAdmin?'Gere os contactos e os acessos da tua empresa.':'Consulta os contactos autorizados e acompanha os teus pedidos de acesso.'}</p>
     <p role="status" aria-live="polite">{message}</p>
-    <ContactInvoiceProjects/>
+    <ContactInvoiceProjects embedded/>
     <Card><CardHeader><CardTitle>{isAdmin?'Pedidos para rever':'Os meus pedidos'}</CardTitle></CardHeader><CardContent className="space-y-4">
       {!requests.length && <p>Não existem pedidos.</p>}
       {requests.map(r=><div key={r.id} className="rounded border p-3 space-y-2">

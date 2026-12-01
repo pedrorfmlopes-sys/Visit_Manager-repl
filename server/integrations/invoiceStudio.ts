@@ -1,12 +1,13 @@
 import {defaultProjectRoles,projectRoleLabel} from '../../shared/projectParticipantRoles';
 import {invoiceProjectDetail,stageProjectImport} from '../invoiceProjectImport';
+import {projectPublications, type DirectoryContact} from '../publishedProjects';
+import {contactKind} from '../../shared/publishedProjects';
 import crypto from 'node:crypto';
 import type { Express } from 'express';
 import { Router } from 'express';
 import { pool } from '../db';
 import { ContactAccessService } from '../contactAccessService';
-import { ensureAuthenticated } from '../authContext';
-import { requireAdmin } from '../authContext';
+import { ensureAuthenticated, getUserContext, requireAdmin } from '../authContext';
 import { encryptSecret, decryptSecret } from '../secretCrypto';
 import { z } from 'zod';
 import { assertEmpresaModuleEnabled } from '../modules';
@@ -105,34 +106,56 @@ export function setupInvoiceStudio(app:Express) {
   // Contact-scoped reads are separate from the administrator integration routes.
   // Caller-supplied source identities/contact IDs are never forwarded to Clean.
   if(process.env.CONTACT_ACCESS_V2==='true') app.get('/api/contact-access/invoice-projects',ensureAuthenticated,async(req:any,res)=>{
+    res.setHeader('Cache-Control','private, no-store');
     try {
       const context=req.userContext,company=context.empresaId;
       if(!company)throw error('Empresa obrigatória.',403);
       const stored=(await query('SELECT identity FROM invoice_directory_sources WHERE empresa_id=$1',[company]))[0];
-      if(!stored || stored.identity!==await sourceIdentity(company))throw error('Importa primeiro os contactos desta origem.',409);
+      const config=await connection(company);
+      if(!stored || stored.identity!==await sourceIdentity(company,config))throw error('Importa primeiro os contactos desta origem.',409);
       const access=new ContactAccessService(pool);
-      const allowedContacts=async()=>{
-        const [entities,people]=await Promise.all([access.list(context.userId,'entity'),access.list(context.userId,'person')]);
-        return new Set([...entities.map(r=>'entity:'+r.id),...people.map(r=>'person:'+r.id)]);
+      const allowedContacts=async():Promise<DirectoryContact[]>=>{
+        const [entities,people,mappings]=await Promise.all([
+          access.list(context.userId,'entity'), access.list(context.userId,'person'),
+          query("SELECT kind,source_id,local_id FROM invoice_directory_records WHERE empresa_id=$1 AND status='active'",[company]),
+        ]);
+        const names=new Map([...entities.map(r=>['entity:'+r.id,r.name] as const),...people.map(r=>['person:'+r.id,r.name] as const)]);
+        return mappings.flatMap(m=>{
+          const name=names.get(m.kind+':'+m.local_id);
+          return name===undefined ? [] : [{kind:m.kind,sourceId:m.source_id,localId:m.local_id,name}];
+        });
       };
-      const allowedLocal=await allowedContacts();
-      const mappings=await query("SELECT kind,source_id,local_id FROM invoice_directory_records WHERE empresa_id=$1 AND status='active'",[company]);
-      const selected=mappings.filter(r=>allowedLocal.has(r.kind+':'+r.local_id));
-      const body:any={contacts:selected.map(r=>({kind:r.kind,id:r.source_id}))};
-      if(req.query.projectId)body.projectId=z.string().max(300).parse(req.query.projectId);
+      const scope=z.object({projectId:z.string().min(1).max(300).optional(),kind:contactKind.optional(),localId:z.string().min(1).max(300).optional()})
+        .refine(s=>Boolean(s.kind)===Boolean(s.localId)).parse(req.query);
+      const selected=await allowedContacts();
+      if(scope.localId && !selected.some(c=>c.kind===scope.kind && c.localId===scope.localId))return res.json({items:[]});
+      const body:any={contacts:selected.map(c=>({kind:c.kind,id:c.sourceId})),projectId:scope.projectId};
       if(req.query.download){body.download=z.string().max(300).parse(req.query.download);body.objectType=z.enum(['document','attachment']).parse(req.query.objectType);}
-      const result=await remote(company,'contact-projects',body);
+      if(!selected.length) {
+        if(body.download)throw error('Documento indisponível.',404);
+        return res.json({items:[]});
+      }
+      const result=await remote(company,'contact-projects',body,config).catch(e=>{
+        if(e.status===403 || e.status===404)throw error('Conteúdo indisponível.',404);
+        throw error('Não foi possível consultar os conteúdos partilhados.',502);
+      });
       // Recheck after network I/O, including role/active state, before releasing bytes.
-      const freshAllowed=await allowedContacts();
-      if(selected.some(mapping=>!freshAllowed.has(mapping.kind+':'+mapping.local_id)))throw error('As permissões mudaram. Atualiza a página.',409);
-      res.setHeader('Cache-Control','private, no-store');
+      const [freshAllowed,actor,current,source]=await Promise.all([allowedContacts(),getUserContext(req),connection(company),
+        query('SELECT identity FROM invoice_directory_sources WHERE empresa_id=$1',[company])]);
+      const currentMappings=new Map(freshAllowed.map(c=>[c.kind+':'+c.sourceId,c]));
+      if(actor.empresaId!==company || actor.userRole!==context.userRole || current.base_url!==config.base_url ||
+         current.token_encrypted!==config.token_encrypted || source[0]?.identity!==stored.identity ||
+         selected.some(c=>currentMappings.get(c.kind+':'+c.sourceId)?.localId!==c.localId)) {
+        throw error('As permissões mudaram. Atualiza a página.',409);
+      }
       if(body.download) {
         const file=z.object({base64:z.string().max(28*1024*1024),mediaType:z.string(),originalName:z.string()}).parse(result);
         if(!['application/pdf','image/png','image/jpeg'].includes(file.mediaType))throw error('Formato indisponível.',415);
         res.setHeader('Content-Type',file.mediaType);res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.originalName));
         res.setHeader('X-Content-Type-Options','nosniff');return res.send(Buffer.from(file.base64,'base64'));
       }
-      res.json(result);
+      const confirmed=selected.map(c=>currentMappings.get(c.kind+':'+c.sourceId)!);
+      res.json({items:projectPublications(result,confirmed,scope)});
     }catch(e:any){res.status(e instanceof z.ZodError ? 400 : e.status || 500).json({message:e.status?e.message:'Não foi possível consultar os projetos.'});}
   });
   const router = Router();
