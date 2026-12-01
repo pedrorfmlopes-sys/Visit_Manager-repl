@@ -1,3 +1,4 @@
+import {setupInvoiceFollowers} from './invoiceFollowers';
 import {defaultProjectRoles,projectRoleLabel} from '../../shared/projectParticipantRoles';
 import {invoiceProjectDetail,stageProjectImport} from '../invoiceProjectImport';
 import {projectPublications, type DirectoryContact} from '../publishedProjects';
@@ -54,11 +55,11 @@ async function connection(company: string) {
   if (!c?.enabled) throw error('Integração InvoiceStudio desativada.', 409);
   return c;
 }
-async function remote(company: string, path: string, body?: any, configured?: Awaited<ReturnType<typeof connection>>) {
+async function remote(company: string, path: string, body?: any, configured?: Awaited<ReturnType<typeof connection>>, accountToken?:string) {
   const c = configured ?? await connection(company);
   const response = await fetch(origin(c.base_url) + '/integrations/visit-manager/v1/' + path, {
     method: body ? 'POST':'GET', redirect:'error', signal:AbortSignal.timeout(15000),
-    headers:{Authorization:'Bearer '+decryptSecret(c.token_encrypted),'X-Visit-Company':company,'Content-Type':'application/json'},
+    headers:{Authorization:'Bearer '+decryptSecret(c.token_encrypted),'X-Visit-Company':company,'Content-Type':'application/json',...(accountToken?{'X-Visit-Account':accountToken}:{})},
     body:body ? JSON.stringify(body):undefined,
   });
   const data = await response.json();
@@ -103,6 +104,7 @@ async function enqueue(company:string, kind:string, sourceId:string, data:any) {
 }
 const projectInput = z.object({name:z.string().trim().min(1).max(300), reference:z.string().max(200).default(''),address:z.string().max(1000).default(''),description:z.string().max(10000).default(''),status:z.enum(['active','completed','archived']).default('active'),participants:z.array(z.object({entityId:z.string(),name:z.string().max(300),role:z.string().trim().min(1).max(100)})).max(100).default([])});
 export function setupInvoiceStudio(app:Express) {
+  setupInvoiceFollowers(app,{query,connection,sourceIdentity,remote,origin});
   // Contact-scoped reads are separate from the administrator integration routes.
   // Caller-supplied source identities/contact IDs are never forwarded to Clean.
   if(process.env.CONTACT_ACCESS_V2==='true') app.get('/api/contact-access/invoice-projects',ensureAuthenticated,async(req:any,res)=>{

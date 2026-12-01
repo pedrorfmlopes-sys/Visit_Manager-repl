@@ -1,3 +1,4 @@
+import {InvoiceFollowedProjects} from './InvoiceFollowedProjects';
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
@@ -133,7 +134,8 @@ export function ProjectsPage({projectId}:{projectId?:string}) {
   const {isAdmin}=useAuth();
   return <main className="mx-auto max-w-5xl space-y-4 p-4 pb-24">
     {projectId && <Link className="text-sm underline" href="/projetos">Voltar à carteira de obras</Link>}
-    <ContactInvoiceProjects projectId={projectId}/>
+    {!projectId&&<InvoiceFollowedProjects/>}
+    <details open={Boolean(projectId)}><summary className="cursor-pointer font-semibold">Projetos disponíveis pelos contactos da carteira</summary><ContactInvoiceProjects projectId={projectId}/></details>
     {isAdmin && <Button asChild variant="outline"><Link href="/admin/invoice-integration">Gerir e importar projetos</Link></Button>}
   </main>;
 }
