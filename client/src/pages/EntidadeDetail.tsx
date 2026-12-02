@@ -722,7 +722,6 @@ export default function EntidadeDetail() {
           </Alert>
         )}
 
-        {entidadeId && <ContactInvoiceProjects contact={{kind:'entity',id:entidadeId}}/>}
         {/* FASE CRM-LEADS-ENT-CONTACTO-STEP1: Leads desta entidade */}
         {leadsEnabled && (
           <Card data-testid="card-leads-entidade">
@@ -885,6 +884,8 @@ export default function EntidadeDetail() {
             )}
           </CardContent>
         </Card>
+
+        {entidadeId && <ContactInvoiceProjects contact={{kind:'entity',id:entidadeId}}/>}
 
         {/* Quick Actions */}
         <Card>

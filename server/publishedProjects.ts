@@ -29,3 +29,10 @@ export function entityProjectSummaries(index:unknown,contactIds:Set<string>,foll
   return entityProjectIndex.parse(index).items.map(p=>({id:p.id,name:p.name,reference:p.reference,
     access:followerIds.has(p.id)?'followers':contactIds.has(p.id)?'contacts':'restricted'}));
 }
+
+export function projectPortfolioSummaries(index:unknown,contactIds:Set<string>,followed:{id:string;name:string}[]):EntityProjectSummary[]{
+  const items=entityProjectSummaries(index,contactIds,new Set(followed.map(p=>p.id)));
+  const unique=new Map(items.map(p=>[p.id,p]));
+  for(const p of followed)if(!unique.has(p.id))unique.set(p.id,{id:p.id,name:p.name,reference:'',access:'followers'});
+  return Array.from(unique.values());
+}

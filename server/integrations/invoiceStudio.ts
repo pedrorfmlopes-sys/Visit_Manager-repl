@@ -1,4 +1,5 @@
 import {setupInvoiceFollowers} from './invoiceFollowers';
+import {setupInvoiceProjectPortfolio} from './invoiceProjectPortfolio';
 import {defaultProjectRoles,projectRoleLabel} from '../../shared/projectParticipantRoles';
 import {invoiceProjectDetail,stageProjectImport} from '../invoiceProjectImport';
 import {entityProjectSummaries,projectPublications, type DirectoryContact} from '../publishedProjects';
@@ -105,6 +106,7 @@ async function enqueue(company:string, kind:string, sourceId:string, data:any) {
 const projectInput = z.object({name:z.string().trim().min(1).max(300), reference:z.string().max(200).default(''),address:z.string().max(1000).default(''),description:z.string().max(10000).default(''),status:z.enum(['active','completed','archived']).default('active'),participants:z.array(z.object({entityId:z.string(),name:z.string().max(300),role:z.string().trim().min(1).max(100)})).max(100).default([])});
 export function setupInvoiceStudio(app:Express) {
   const followers=setupInvoiceFollowers(app,{query,connection,sourceIdentity,remote,origin});
+  setupInvoiceProjectPortfolio(app,{query,connection,sourceIdentity,remote,origin,followers});
   // Contact-scoped reads are separate from the administrator integration routes.
   // Caller-supplied source identities/contact IDs are never forwarded to Clean.
   if(process.env.CONTACT_ACCESS_V2==='true') app.get(['/api/contact-access/invoice-projects','/api/contact-access/entity-projects'],ensureAuthenticated,async(req:any,res)=>{

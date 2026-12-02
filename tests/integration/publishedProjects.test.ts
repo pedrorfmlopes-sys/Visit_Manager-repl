@@ -51,10 +51,18 @@ test('published projects apply the sales user grants to the list, detail, client
       participants,objects:[...(keys.includes('A')?[single]:[]),...(shared?[joint]:[])]}]:[]});
   });
   invoice.post('/integrations/visit-manager/v1/entity-projects',(req,res)=>{
-    assert.equal(req.body.entityId,'A');
-    res.json({items:[{id:'locked',name:'Obra sem partilha',reference:'L-1',description:'PRIVATE',objects:[pdf]},
-      {id:'obra',name:'Obra identificada',reference:'A-1',status:'private'}]});
+    const ids=req.body.entityIds || [req.body.entityId];
+    const items=[];
+    if(req.body.all || ids.includes('A'))items.push({id:'locked',name:'Obra sem partilha',reference:'L-1',description:'PRIVATE',objects:[pdf]},
+      {id:'obra',name:'Obra identificada',reference:'A-1',status:'private'});
+    if(req.body.all || ids.includes('B'))items.push({id:'only-b',name:'Obra reservada B',reference:'B-9',description:'PRIVATE'});
+    res.json({items});
   });
+  invoice.post('/integrations/visit-manager/v1/followed-projects',(_req,res)=>res.json({items:[
+    {id:'obra',name:'Obra identificada',status:'active',followingScope:'Obra',participants:[],objects:[]},
+    {id:'followed-only',name:'Obra seguida fora da carteira',status:'active',followingScope:'Obra',participants:[],objects:[],privateAmount:999},
+  ]}));
+  let currentUser='sales';
   const remote=await serve(invoice);
   let visit: Awaited<ReturnType<typeof serve>>|undefined;
   try {
@@ -71,7 +79,7 @@ test('published projects apply the sales user grants to the list, detail, client
     await pool.query("INSERT INTO invoice_connections(empresa_id,enabled,base_url,token_encrypted) VALUES('org',true,$1,$2)",[remote.url,encryptSecret('test-token')]);
     const local=Object.fromEntries((await pool.query('SELECT source_id,local_id FROM invoice_directory_records')).rows.map(r=>[r.source_id,r.local_id]));
     const app=express();
-    app.use((req:any,_res,next)=>{req.session={user:{id:'sales'}};next();});
+    app.use((req:any,_res,next)=>{req.session={user:{id:currentUser}};next();});
     const {setupInvoiceStudio}=await import('../../server/integrations/invoiceStudio');
     setupInvoiceStudio(app);
     visit=await serve(app);
@@ -93,6 +101,22 @@ test('published projects apply the sales user grants to the list, detail, client
     ]});
     assert.equal((await fetch(indexUrl+'&download=joint')).status,400);
     assert.equal((await fetch(visit.url+'/api/contact-access/entity-projects?kind=entity&localId='+local.B)).status,404);
+    const portfolioUrl=visit.url+'/api/contact-access/project-cards';
+    const portfolio=async()=>{const r=await fetch(portfolioUrl);assert.equal(r.status,200);assert.match(r.headers.get('cache-control')!,/no-store/);return r.json();};
+    const first=await portfolio();assert.deepEqual(first.items.map((p:any)=>p.id),['locked','obra']);assert.equal(first.isAdmin,false);assert.equal(first.invoiceUrl,undefined);
+    assert.equal((await fetch(portfolioUrl+'?all=true')).status,400);
+    currentUser='admin';const adminList=await portfolio();assert.equal(adminList.isAdmin,true);assert.equal(adminList.invoiceUrl,remote.url);assert.deepEqual(adminList.items.map((p:any)=>p.id),['locked','obra','only-b']);
+    whileReading=async()=>{whileReading=undefined;await pool.query("UPDATE users SET role='agent' WHERE id='admin'");};
+    const demoted=await fetch(portfolioUrl);assert.equal(demoted.status,409);assert.doesNotMatch(await demoted.text(),/Obra|PRIVATE|B-9/);
+    await pool.query("UPDATE users SET role='admin' WHERE id='admin'");
+    currentUser='sales';
+    await pool.query('INSERT INTO invoice_user_accounts(empresa_id,user_id,source_identity,token_encrypted) VALUES($1,$2,$3,$4)',['org','sales',JSON.stringify({origin:remote.url,...sourceIdentity}),encryptSecret('fictitious-account-token')]);
+    const combined=await portfolio();assert.deepEqual(combined.items.map((p:any)=>p.id),['locked','obra','followed-only']);assert.equal(combined.items.find((p:any)=>p.id==='obra').access,'followers');
+    for(const item of combined.items)assert.deepEqual(Object.keys(item).sort(),['access','id','name','reference']);
+    await pool.query("DELETE FROM invoice_user_accounts WHERE user_id='sales'");
+    whileReading=async()=>{whileReading=undefined;await service.grant('admin','sales','entity',local.A,'revoked');};
+    const lostPortfolio=await fetch(portfolioUrl);assert.equal(lostPortfolio.status,409);assert.doesNotMatch(await lostPortfolio.text(),/Obra|PRIVATE|L-1/);
+    await service.grant('admin','sales','entity',local.A,'granted');
     const justA=await read();
     assert.deepEqual(justA[0].participants,[{kind:'entity',id:local.A,name:'Empresa A',role:'Revendedor'}]);
     assert.deepEqual(justA[0].objects.map((d:any)=>d.id),['only-a']);
