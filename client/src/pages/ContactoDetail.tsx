@@ -1,3 +1,4 @@
+import {InvoiceDirectoryReview} from '@/components/InvoiceDirectoryReview';
 import { ContactInvoiceProjects } from '@/components/ContactInvoiceProjects';
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -682,6 +683,7 @@ export default function ContactoDetail() {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        {contactoId && <InvoiceDirectoryReview key={contactoId} kind="person" localId={contactoId}/>}
         {contactoId && <ContactInvoiceProjects contact={{kind:'person',id:contactoId}}/>}
         {/* FASE CRM-LEADS-ENT-CONTACTO-STEP1: Leads deste contacto */}
         {leadsEnabled && (

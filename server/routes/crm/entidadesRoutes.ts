@@ -1,3 +1,4 @@
+import {savedDirectoryRecord} from '../../integrations/invoiceDirectoryReview';
 import express, { type Request, type Response, type NextFunction } from "express";
 import { storage } from "../../storage";
 import { assertTenantReferences } from "../../tenantValidation";
@@ -431,7 +432,7 @@ router.post(
 
       const newEntidade = await storage.createEntidade(entidadeData, empresaId);
 
-      res.json(newEntidade);
+      res.json(await savedDirectoryRecord(req,'entity',newEntidade));
     } catch (error:any) {
       if(error.code==='CONTACT_ACCESS_PENDING')return res.status(202).json({state:'pending',requestId:error.requestId,message:error.message});
       console.error("Error creating entidade:", error);

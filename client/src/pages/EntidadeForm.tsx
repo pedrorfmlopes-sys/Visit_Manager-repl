@@ -1,3 +1,5 @@
+import {DirectoryMatchNotice} from '@/components/InvoiceDirectoryReview';
+import {directoryFeedback, type DirectoryReceipt} from '@shared/invoiceDirectoryReview';
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -363,9 +365,9 @@ export default function EntidadeForm() {
       queryClient.invalidateQueries({ queryKey: ["/api/entidades"] });
       toast({
         title: "Sucesso",
-        description: result.state==='pending' ? 'Pedido enviado aos administradores para análise.' : "Entidade criada com sucesso",
+        description: result.invoiceReview ? directoryFeedback(result.invoiceReview as DirectoryReceipt) : result.state==='pending' ? 'Aguarda a revisão de duplicados no Visit Manager.' : "Entidade criada com sucesso",
       });
-      setLocation(result.state==='pending' ? '/contact-access' : "/entidades");
+      setLocation(result.state==='pending' ? '/contact-access' : result.invoiceReview && result.id ? "/entidades/"+encodeURIComponent(result.id) : "/entidades");
     },
     onError: async (error: Error, data) => {
       const isNetworkError = error.message.includes('fetch') || 
@@ -1264,6 +1266,7 @@ export default function EntidadeForm() {
               )}
             />
 
+            {!isEdit&&<DirectoryMatchNotice kind="entity" values={form.watch()}/>}
             <div className="sticky bottom-20 pt-4">
               <Button
                 type="submit"

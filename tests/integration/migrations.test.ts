@@ -20,6 +20,7 @@ const MIGRATION_FILES = [
   "0010_add-entity-research.sql",
   "0011_add-chatter-publishing.sql",
   "0012_invoice-integration.sql",
+  "0013_stage-invoice-directory-reviews.sql",
 ];
 
 function quoteIdentifier(value: string) {

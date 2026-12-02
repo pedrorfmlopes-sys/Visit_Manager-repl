@@ -1,3 +1,5 @@
+import {directoryFeedback} from '@shared/invoiceDirectoryReview';
+import {DirectoryMatchNotice,MyDirectoryReviews} from '@/components/InvoiceDirectoryReview';
 import {ContactInvoiceProjects} from '@/components/ContactInvoiceProjects';
 import {useEffect,useState} from 'react';
 import {useAuth} from '@/hooks/useAuth';
@@ -14,6 +16,7 @@ async function api(path:string,body?:unknown) {
 const initial={kind:'person',name:'',email:'',phone:'',taxId:'',countryCode:'PT'};
 export default function ContactAccess() {
   const {isAdmin}=useAuth();
+  const [reviewRevision,setReviewRevision]=useState(0);
   const [kind,setKind]=useState('person'),[contacts,setContacts]=useState<any[]>([]),[entities,setEntities]=useState<any[]>([]);
   const [requests,setRequests]=useState<any[]>([]),[users,setUsers]=useState<any[]>([]),[selectedUser,setSelectedUser]=useState('');
   const [form,setForm]=useState(initial),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
@@ -32,7 +35,7 @@ export default function ContactAccess() {
   },[isAdmin]);
   async function action(fn:()=>Promise<any>,success:string) {
     setBusy(true);setMessage('');
-    try{await fn();await load();setMessage(success);}catch(e:any){setMessage(e.message);}finally{setBusy(false);}
+    try{const result=await fn();await load();setReviewRevision(n=>n+1);setMessage(result?.invoiceReview?directoryFeedback(result.invoiceReview):success);}catch(e:any){setMessage(e.message);}finally{setBusy(false);}
   }
   const names=(type:string,id:string)=>(type==='person'?contacts:entities).find(c=>c.id===id)?.name || 'Contacto indisponível';
   const userName=(id:string)=>users.find(u=>u.id===id)?.email || 'Utilizador';
@@ -41,6 +44,7 @@ export default function ContactAccess() {
     <p>{isAdmin?'Gere os contactos e os acessos da tua empresa.':'Consulta os contactos autorizados e acompanha os teus pedidos de acesso.'}</p>
     <p role="status" aria-live="polite">{message}</p>
     <ContactInvoiceProjects embedded/>
+    <MyDirectoryReviews refresh={reviewRevision}/>
     <Card><CardHeader><CardTitle>{isAdmin?'Pedidos para rever':'Os meus pedidos'}</CardTitle></CardHeader><CardContent className="space-y-4">
       {!requests.length && <p>Não existem pedidos.</p>}
       {requests.map(r=><div key={r.id} className="rounded border p-3 space-y-2">
@@ -62,6 +66,7 @@ export default function ContactAccess() {
         <label className="block">Telefone<Input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/></label>
         {form.kind==='entity' && <label className="block">NIF<Input value={form.taxId} onChange={e=>setForm({...form,taxId:e.target.value})}/></label>}
         <p>Uma possível correspondência será analisada por um administrador antes de conceder acesso.</p>
+        <DirectoryMatchNotice kind={form.kind==='entity'?'entity':'person'} values={form}/>
         <Button disabled={busy}>Guardar contacto</Button>
       </form>
     </CardContent></Card>

@@ -1,3 +1,4 @@
+import {InvoiceDirectoryReview} from '@/components/InvoiceDirectoryReview';
 import { useEffect, useState } from 'react';
 import {projectRoleLabel} from '@shared/projectParticipantRoles';
 import { Button } from '@/components/ui/button';
@@ -31,8 +32,8 @@ export default function InvoiceIntegration(){
  {importPreview && <div><p>{importPreview.entities} entidades, {importPreview.contacts} pessoas e {importPreview.assignments} associações.</p><Button disabled={busy} onClick={()=>action(async()=>{await api('directory-import/apply',{previewId:importPreview.previewId});setImportPreview(null);},'Contactos importados.')}>Confirmar importação</Button></div>}
  <p><Link href="/contact-access">Gerir contactos e autorizações</Link></p></>}
  <select className="w-full border rounded p-2" aria-label="Entidade" value={entityId} onChange={e=>setEntityId(e.target.value)}><option value="">Selecionar entidade</option>{options.entities.map((e:any)=><option key={e.id} value={e.id}>{e.nome}</option>)}</select>
- <p>Envia a entidade selecionada e os seus contactos. Correspondências existentes ou alterações locais ficam para revisão.</p>
- <Button disabled={busy || !entityId || !settings.enabled} onClick={()=>action(()=>send('directory',{entityIds:[entityId]}),'Entidade e contactos enviados.')}>Enviar entidade e contactos</Button>
+ {entityId&&<InvoiceDirectoryReview key={entityId} kind="entity" localId={entityId}/>}
+ <p>Para pedir a validação de uma pessoa, abre a respetiva ficha em <Link className="underline" href="/contactos">Contactos</Link>.</p>
  </CardContent></Card>
  <Card><CardHeader><CardTitle>Projetos</CardTitle></CardHeader><CardContent className="space-y-4">
  <div className="flex flex-wrap gap-2"><Button asChild><Link href="/projetos/pedidos">Pedir projeto</Link></Button>{projects.map(p=><Button variant={selected?.id===p.id?'default':'outline'} key={p.id} onClick={()=>choose(p).catch(e=>setMessage(e.message))}>{p.name}{p.remote_id?' · associado':''}</Button>)}</div>

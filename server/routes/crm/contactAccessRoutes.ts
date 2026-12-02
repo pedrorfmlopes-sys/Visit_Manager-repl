@@ -1,3 +1,4 @@
+import {savedDirectoryRecord} from '../../integrations/invoiceDirectoryReview';
 import type {Express,Request,Response,NextFunction} from 'express';
 import {pool} from '../../db';
 import {ContactAccessService,ensureContactAccessSchema} from '../../contactAccessService';
@@ -77,7 +78,10 @@ export async function registerContactAccessRoutes(app:Express) {
   route('get','/contacts',(req,id)=>service.list(id,z.enum(['entity','person']).parse(req.query.kind)));
   route('get','/requests',(_req,id)=>service.requests(id));
   route('get','/users',(_req,id)=>service.users(id));
-  route('post','/submissions',(req,id)=>service.submit(id,req.body));
+  route('post','/submissions',async(req,id)=>{
+    const result=await service.submit(id,req.body);
+    return result.state==='created'?savedDirectoryRecord(req,req.body.kind,result):result;
+  });
   route('post','/requests/:id/decision',(req,id)=>{
     const body=z.object({action:z.enum(['approve','reject','distinct']),recordId:z.string().max(300).optional()}).strict().parse(req.body);
     return service.decide(id,z.guid().parse(req.params.id),body.action,body.recordId);

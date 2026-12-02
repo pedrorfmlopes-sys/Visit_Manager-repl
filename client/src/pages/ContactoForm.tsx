@@ -1,3 +1,5 @@
+import {DirectoryMatchNotice} from '@/components/InvoiceDirectoryReview';
+import {directoryFeedback, type DirectoryReceipt} from '@shared/invoiceDirectoryReview';
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -124,9 +126,9 @@ export default function ContactoForm() {
       queryClient.refetchQueries({ queryKey: ["/api/entidades"] });
       toast({
         title: "Sucesso",
-        description: result.state==='pending' ? 'Pedido enviado aos administradores para análise.' : "Contacto criado com sucesso",
+        description: result.invoiceReview ? directoryFeedback(result.invoiceReview as DirectoryReceipt) : result.state==='pending' ? 'Aguarda a revisão de duplicados no Visit Manager.' : "Contacto criado com sucesso",
       });
-      setLocation(result.state==='pending' ? '/contact-access' : "/contactos");
+      setLocation(result.state==='pending' ? '/contact-access' : result.invoiceReview && result.id ? "/contactos/"+encodeURIComponent(result.id) : "/contactos");
     },
     onError: async (error: Error, data) => {
       // Check if it's a network error (offline)
@@ -489,6 +491,7 @@ export default function ContactoForm() {
               )}
             />
 
+            {!isEdit&&<DirectoryMatchNotice kind="person" values={form.watch()}/>}
             <div className="sticky bottom-20 pt-4">
               <Button
                 type="submit"

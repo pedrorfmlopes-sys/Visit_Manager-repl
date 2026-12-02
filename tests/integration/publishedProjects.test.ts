@@ -76,6 +76,27 @@ test('published projects apply the sales user grants to the list, detail, client
     if(action==='requests')return res.json({items:[{id:'req',sourceId:'draft',status:'approved_associated',project:{id:'only-b',name:'Nome reservado'}}]});
     return res.sendStatus(404);
   });
+  const directoryReceipts=new Map<string,any>(),directoryCalls:string[]=[];
+  let interruptDelivery=false;
+  invoice.post('/integrations/visit-manager/v1/directory-:action',(req,res)=>{
+    assert.equal(req.get('X-Visit-Account'),'fictitious-account-token');
+    directoryCalls.push(req.params.action);
+    const input=req.body;
+    if(req.params.action==='candidates'){
+      assert.ok(!input.visibleEntityIds.includes('B'));
+      return res.json({contract:'invoice-directory/v1',entities:[
+        {id:'A',name:'Empresa A',reasons:['NIF']},{id:'B',name:'Reservada',reasons:['Telefone']}],contacts:[],reviewRequired:true});
+    }
+    if(req.params.action==='requests')return res.json({items:directoryReceipts.has(input.sourceId)?[directoryReceipts.get(input.sourceId)]:[]});
+    if(req.params.action==='submit'){
+      if(interruptDelivery)return res.status(503).json({error:'Ligação temporariamente indisponível.'});
+      if(input.kind==='contact'){assert.equal(input.entity,undefined);assert.equal(input.contact.mobile,'918111222');}
+      const row={id:'review-'+input.sourceId,sourceId:input.sourceId,status:'submitted',kind:input.kind,revision:(input.expectedRevision||0)+1};
+      directoryReceipts.set(input.sourceId,row);
+      return res.json({request:row});
+    }
+    return res.sendStatus(404);
+  });
   let currentUser='sales';
   const remote=await serve(invoice);
   let visit: Awaited<ReturnType<typeof serve>>|undefined;
@@ -97,6 +118,8 @@ test('published projects apply the sales user grants to the list, detail, client
     app.use((req:any,_res,next)=>{req.session={user:{id:currentUser}};next();});
     const {setupInvoiceStudio}=await import('../../server/integrations/invoiceStudio');
     setupInvoiceStudio(app);
+    const {registerContactAccessRoutes}=await import('../../server/routes/crm/contactAccessRoutes');
+    await registerContactAccessRoutes(app);
     visit=await serve(app);
     const endpoint=visit.url+'/api/contact-access/invoice-projects';
     const read=async(suffix='')=>{
@@ -129,6 +152,49 @@ test('published projects apply the sales user grants to the list, detail, client
     const combined=await portfolio();assert.deepEqual(combined.items.map((p:any)=>p.id),['locked','obra','followed-only']);assert.equal(combined.items.find((p:any)=>p.id==='obra').access,'followers');
     for(const item of combined.items)assert.deepEqual(Object.keys(item).sort(),['access','id','name','reference']);
     const visitUrl=visit.url;
+    const post=(path:string,data:unknown)=>fetch(visitUrl+'/api/'+path,{method:'POST',
+      headers:{Origin:visitUrl,'Content-Type':'application/json'},body:JSON.stringify(data)});
+    const entityResponse=await post('contact-access/submissions',{kind:'entity',name:'Novo nome VM',taxId:'500000001'});
+    assert.equal(entityResponse.status,200);
+    const orgDraft=await entityResponse.json();
+    assert.equal(orgDraft.state,'created');assert.equal(orgDraft.invoiceReview.status,'submitted',JSON.stringify(orgDraft));
+    assert.deepEqual(orgDraft.invoiceReview.matches,['Empresa A']);
+    assert.deepEqual(directoryCalls.slice(-2),['candidates','submit']);
+    const requestId='directory-review:entity:'+orgDraft.id;
+    assert.equal(directoryReceipts.size,1);
+    const chosen={kind:'entity',localId:orgDraft.id};
+    const directoryCheck=await (await post('directory-review/candidates',chosen)).json();
+    assert.doesNotMatch(JSON.stringify(directoryCheck),/Reservada/);
+    const again=await (await post('directory-review/submit',{...chosen,scope:directoryCheck.scope})).json();
+    assert.equal(again.receipt.status,'submitted');assert.equal(directoryCalls.filter(c=>c==='submit').length,1);
+    assert.equal((await post('directory-review/decision',{...chosen,decision:'approve'})).status,404);
+    directoryReceipts.set(requestId,{...directoryReceipts.get(requestId),revision:2,status:'approved',entity:{id:'B'}});
+    const approved=await (await post('directory-review/status',chosen)).json();
+    assert.equal(approved.receipt.status,'approved');assert.equal(approved.receipt.entity,undefined);
+    assert.equal(await service.allowed('sales','entity',local.B),false);
+    const mine=await (await post('directory-review/mine',{})).json();
+    assert.equal(mine.items.find((i:any)=>i.localId===orgDraft.id)?.status,'approved');
+    interruptDelivery=true;
+    const person=await (await post('contact-access/submissions',{kind:'person',name:'Pessoa autónoma',phone:'918111222'})).json();
+    assert.equal(person.state,'created');assert.equal(person.invoiceReview.status,'local');
+    const personChoice={kind:'person',localId:person.id};
+    const personScope=(await (await post('directory-review/candidates',personChoice)).json()).scope;
+    await pool.query('UPDATE contactos SET nome=$1 WHERE id=$2',['Nome corrigido',person.id]);
+    interruptDelivery=false;
+    const sentPerson=await (await post('directory-review/submit',{...personChoice,scope:personScope})).json();
+    assert.equal(sentPerson.receipt?.status,'submitted',JSON.stringify(sentPerson));
+    const personKey='directory-review:person:'+person.id;
+    directoryReceipts.set(personKey,{...directoryReceipts.get(personKey),status:'needs_information',revision:2,message:'Confirmar nome'});
+    assert.equal((await (await post('directory-review/status',personChoice)).json()).receipt.status,'needs_information');
+    const supplemented=await (await post('directory-review/submit',{...personChoice,scope:personScope})).json();
+    assert.equal(supplemented.receipt.revision,3);assert.equal(directoryReceipts.size,2);
+    currentUser='admin';
+    assert.equal((await (await post('directory-review/status',chosen)).json()).otherOwner,true);
+    assert.equal((await post('integrations/invoice-studio/directory',{entityId:orgDraft.id})).status,409);
+    const {deliverInvoiceJob}=await import('../../server/integrations/invoiceStudio');
+    await pool.query("INSERT INTO invoice_jobs(id,empresa_id,source_id,kind,payload) VALUES('legacy-test','org','old','contact','{}')");
+    await assert.rejects(deliverInvoiceJob('org','legacy-test'),{status:409});
+    currentUser='sales';
     const register=(action:string,data:unknown,scope?:string)=>fetch(visitUrl+'/api/project-requests/'+action,{
       method:'POST',headers:{Origin:visitUrl,'Content-Type':'application/json',...(scope?{'X-Visit-Registration-Scope':scope}:{})},body:JSON.stringify(data),
     });

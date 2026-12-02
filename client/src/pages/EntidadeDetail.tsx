@@ -1,3 +1,4 @@
+import {InvoiceDirectoryReview} from '@/components/InvoiceDirectoryReview';
 import { ContactInvoiceProjects } from '@/components/ContactInvoiceProjects';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
@@ -885,6 +886,7 @@ export default function EntidadeDetail() {
           </CardContent>
         </Card>
 
+        {entidadeId && <InvoiceDirectoryReview key={entidadeId} kind="entity" localId={entidadeId}/>}
         {entidadeId && <ContactInvoiceProjects contact={{kind:'entity',id:entidadeId}}/>}
 
         {/* Quick Actions */}

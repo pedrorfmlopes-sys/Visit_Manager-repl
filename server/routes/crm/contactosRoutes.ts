@@ -1,3 +1,4 @@
+import {savedDirectoryRecord} from '../../integrations/invoiceDirectoryReview';
 import express from "express";
 import { storage } from "../../storage";
 import { listContactosForUser } from "../../auth/rbac";
@@ -110,7 +111,7 @@ export function contactosRoutes(app: express.Express) {
         const result=await service.submit(userId,{kind:'person',name:req.body.nome,email:req.body.email || '',phone:req.body.telemovel || '',
           jobTitle:req.body.funcao || '',notes:req.body.observacoes || '',entityId:req.body.entidadeId || null,details:req.body.fotoUrl?{fotoUrl:req.body.fotoUrl}:{}},userRole==='admin'?req.body.assignedUserId:undefined);
         if(result.state==='pending')return res.status(202).json({...result,message:'Pedido enviado aos administradores para análise.'});
-        return res.status(201).json(await storage.getContacto(result.id!,empresaId,userId,userRole));
+        return res.status(201).json(await savedDirectoryRecord(req,'person',await storage.getContacto(result.id!,empresaId,userId,userRole)));
       }
       await assertTenantReferences(empresaId, {
         entidadeId: req.body.entidadeId,
@@ -138,7 +139,7 @@ export function contactosRoutes(app: express.Express) {
         });
       }
 
-      res.status(201).json(result.contacto);
+      res.status(201).json(await savedDirectoryRecord(req,'person',result.contacto));
     } catch (error) {
       console.error("Error creating contacto:", error);
       res.status(400).json({ message: "Failed to create contacto" });

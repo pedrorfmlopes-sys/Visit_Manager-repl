@@ -1,3 +1,4 @@
+import {setupInvoiceDirectoryReview} from './invoiceDirectoryReview';
 import {setupInvoiceRegistration} from './invoiceRegistration';
 import {setupInvoiceFollowers} from './invoiceFollowers';
 import {setupInvoiceProjectPortfolio} from './invoiceProjectPortfolio';
@@ -78,10 +79,14 @@ export async function deliverInvoiceJob(company: string, id: string) {
     const config=await connection(company);
     const j = (await query('SELECT * FROM invoice_jobs WHERE empresa_id=$1 AND id=$2', [company,id]))[0];
     if (!j) throw error('Operação não encontrada.',404);
+    if (j.kind === 'directory-review') throw error('Abre a ficha no VM para consultar ou pedir a validação do InvoiceStudio.',409);
     if (j.state === 'done') return j.result;
     if (j.state === 'cancelled') throw error('Este envio foi cancelado.',409);
     await query("UPDATE invoice_jobs SET state='sending',attempts=attempts+1,updated_at=now() WHERE id=$1",[id]);
     try {
+      if (!['project','proposal-request'].includes(j.kind) || j.payload?.kind !== j.kind) {
+        throw error('O envio antigo de entidades e contactos exige um pedido de validação ao administrador do InvoiceStudio.',409);
+      }
       if (j.kind === 'project') {
         // Only a trusted read/import of an existing Invoice project can register its local mirror.
         const [link] = await query(
@@ -113,6 +118,7 @@ async function enqueue(company:string, kind:string, sourceId:string, data:any) {
 }
 export function setupInvoiceStudio(app:Express) {
   const followers=setupInvoiceFollowers(app,{query,connection,sourceIdentity,remote,origin});
+  setupInvoiceDirectoryReview(app,{personalRequest:followers.personalRequest,sourceIdentity});
   const portfolio=setupInvoiceProjectPortfolio(app,{query,connection,sourceIdentity,remote,origin,followers});
   setupInvoiceRegistration(app, {personalRequest:followers.personalRequest,portfolio,entityIds:async(req)=>{
     const actor=await getUserContext(req);
@@ -235,7 +241,7 @@ export function setupInvoiceStudio(app:Express) {
     if(directoryFingerprint(data)!==preview.fingerprint)throw error('Os contactos no InvoiceStudio mudaram. Revê uma nova pré-visualização.',409);
     return importInvoiceDirectory(pool,c,data,source);
   });
-  route('get','/jobs',async(_req,c)=>({items:await query('SELECT id,kind,source_id,state,attempts,error,created_at FROM invoice_jobs WHERE empresa_id=$1 ORDER BY created_at DESC LIMIT 100',[c])}));
+  route('get','/jobs',async(_req,c)=>({items:await query("SELECT id,kind,source_id,state,attempts,error,created_at FROM invoice_jobs WHERE empresa_id=$1 AND kind<>'directory-review' ORDER BY created_at DESC LIMIT 100",[c])}));
   route('post','/jobs/:id/retry',async(req,c)=>deliverInvoiceJob(c,req.params.id));
   route('post','/jobs/:id/cancel',async(req,c)=>{
     const rows=await query("UPDATE invoice_jobs SET state='cancelled',updated_at=now() WHERE empresa_id=$1 AND id=$2 AND state IN ('pending','conflict','rejected') RETURNING id",[c,req.params.id]);
@@ -255,12 +261,8 @@ export function setupInvoiceStudio(app:Express) {
     if(!(await query(`SELECT id FROM ${table} WHERE empresa_id=$1 AND id=$2`,[c,b.id])).length)throw error('Registo não encontrado.',404);
     await query('INSERT INTO commercial_project_links(empresa_id,project_id,object_type,object_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',[c,req.params.id,b.type,b.id]);return {ok:true};
   });
-  route('post','/directory',async(req,c)=>{
-    const ids=z.array(z.string()).min(1).max(100).parse(req.body.entityIds);
-    const entidades=await query('SELECT id,nome,nif,country_code AS "countryCode",tipo_entidade AS "tipoEntidade",email,telefone,website,notas FROM entidades WHERE empresa_id=$1 AND id=ANY($2::varchar[])',[c,ids]);
-    if(entidades.length!==new Set(ids).size)throw error('Entidades fora da empresa.',403);
-    const contactos=await query('SELECT id,entidade_id AS "entidadeId",nome,email,telemovel,funcao FROM contactos WHERE empresa_id=$1 AND entidade_id=ANY($2::varchar[])',[c,ids]);
-    return enqueue(c,'directory',ids.join(','),{entidades,contactos});
+  route('post','/directory',async()=>{
+    throw error('Usa Pedir validação no InvoiceStudio para verificar a ficha e submetê-la ao administrador.',409);
   });
   route('post','/projects/:id/send',requiresRegistration);
   route('get','/remote-projects',async(_req,c)=>remote(c,'projects'));
