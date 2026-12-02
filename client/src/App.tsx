@@ -55,6 +55,7 @@ const Perfil = lazy(() => import("@/pages/Perfil"));
 const Planeamento = lazy(() => import("@/pages/Planeamento"));
 const InvoiceIntegration = lazy(() => import("@/pages/InvoiceIntegration"));
 const ContactAccess = lazy(() => import('@/pages/ContactAccess'));
+const ProjectRequestsPage = lazy(() => import("@/pages/ProjectRequests"));
 const ProjectsPage = lazy(() => import('@/components/ContactInvoiceProjects').then(m=>({default:m.ProjectsPage})));
 
 function LegacyRedirect({ to }: { to: string }) {
@@ -192,6 +193,7 @@ function ModuleAdminRoute({
         <Route path="/admin/invoice-integration"><AdminRoute component={InvoiceIntegration} /></Route>
         <Route path="/contact-access" component={ContactAccess} />
         <Route path="/projetos"><ProjectsPage/></Route>
+        <Route path="/projetos/pedidos" component={ProjectRequestsPage} />
         <Route path="/projetos/:id">{params=><ProjectsPage projectId={params.id}/>}</Route>
         {/* Dashboard: admin vs agente */}
         <Route path="/" component={isAdmin ? AdminDashboard : Dashboard} />

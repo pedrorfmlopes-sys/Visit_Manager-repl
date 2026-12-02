@@ -62,6 +62,19 @@ test('published projects apply the sales user grants to the list, detail, client
     {id:'obra',name:'Obra identificada',status:'active',followingScope:'Obra',participants:[],objects:[]},
     {id:'followed-only',name:'Obra seguida fora da carteira',status:'active',followingScope:'Obra',participants:[],objects:[],privateAmount:999},
   ]}));
+  const registrationCalls:string[]=[];
+  invoice.post('/integrations/visit-manager/v1/registration-:action',(req,res)=>{
+    assert.equal(req.get('X-Visit-Account'),'fictitious-account-token');
+    assert.equal(req.get('X-Visit-Company'),'org');
+    const action=req.params.action;
+    registrationCalls.push(action);
+    if(action==='form')return res.json({contract:'invoice-registration/v1',entities:[{id:'A',name:'Empresa A'},{id:'B',name:'Empresa B'}]});
+    if(action==='catalog')return res.json({items:[{id:'art',variantId:'azul',brand:'Marca',reference:'ART',description:'Azul',unit:'m²',price:999}],hasMore:false});
+    if(action==='candidates')return res.json({items:['obra','only-b','locked'].map(id=>({id,name:'Projeto '+id,reference:'',reasons:['Morada semelhante']}))});
+    if(action==='submit')return res.json({request:{id:'req',status:'submitted',sourceId:req.body.sourceId}});
+    if(action==='requests')return res.json({items:[{id:'req',sourceId:'draft',status:'approved_associated',project:{id:'only-b',name:'Nome reservado'}}]});
+    return res.sendStatus(404);
+  });
   let currentUser='sales';
   const remote=await serve(invoice);
   let visit: Awaited<ReturnType<typeof serve>>|undefined;
@@ -79,6 +92,7 @@ test('published projects apply the sales user grants to the list, detail, client
     await pool.query("INSERT INTO invoice_connections(empresa_id,enabled,base_url,token_encrypted) VALUES('org',true,$1,$2)",[remote.url,encryptSecret('test-token')]);
     const local=Object.fromEntries((await pool.query('SELECT source_id,local_id FROM invoice_directory_records')).rows.map(r=>[r.source_id,r.local_id]));
     const app=express();
+    app.use(express.json());
     app.use((req:any,_res,next)=>{req.session={user:{id:currentUser}};next();});
     const {setupInvoiceStudio}=await import('../../server/integrations/invoiceStudio');
     setupInvoiceStudio(app);
@@ -113,6 +127,35 @@ test('published projects apply the sales user grants to the list, detail, client
     await pool.query('INSERT INTO invoice_user_accounts(empresa_id,user_id,source_identity,token_encrypted) VALUES($1,$2,$3,$4)',['org','sales',JSON.stringify({origin:remote.url,...sourceIdentity}),encryptSecret('fictitious-account-token')]);
     const combined=await portfolio();assert.deepEqual(combined.items.map((p:any)=>p.id),['locked','obra','followed-only']);assert.equal(combined.items.find((p:any)=>p.id==='obra').access,'followers');
     for(const item of combined.items)assert.deepEqual(Object.keys(item).sort(),['access','id','name','reference']);
+    const visitUrl=visit.url;
+    const register=(action:string,data:unknown,scope?:string)=>fetch(visitUrl+'/api/project-requests/'+action,{
+      method:'POST',headers:{Origin:visitUrl,'Content-Type':'application/json',...(scope?{'X-Visit-Registration-Scope':scope}:{})},body:JSON.stringify(data),
+    });
+    const formResponse=await register('form',{});
+    assert.equal(formResponse.status,200);assert.match(formResponse.headers.get('cache-control')!,/no-store/);
+    const form=await formResponse.json();
+    assert.deepEqual(form.entities.map((e:any)=>e.id),['A']);assert.match(form.scope,/^[a-f0-9]{64}$/);
+    const searchResponse=await register('candidates',{registration:{entityId:'A'}},form.scope);
+    assert.equal(searchResponse.status,200);
+    const candidates=await searchResponse.json();
+    assert.deepEqual(candidates.items.map((row:any)=>row.id),['obra','locked']);
+    assert.deepEqual(candidates.items[1].reasons,[]);
+    const productResponse=await register('catalog',{query:'Azul'},form.scope);
+    assert.equal(productResponse.status,200);
+    const product=(await productResponse.json()).items[0];
+    assert.equal(product.unit,'m²');assert.equal(product.price,undefined);
+    const submission={sourceId:'draft',idempotencyKey:'first',definitionVersion:'v1',registration:{name:'Obra de ensaio',city:'Porto',entityId:'A'},
+      lines:[{catalogId:'art',variantId:'azul',quantity:2.5,unit:'m²'}],requestProtection:false};
+    const save=await register('submit',submission,form.scope);
+    assert.equal(save.status,200);assert.equal((await save.json()).request.status,'submitted');
+    assert.deepEqual(registrationCalls.slice(-2),['candidates','submit']);
+    assert.equal((await register('submit',{...submission,registration:{entityId:'B'}},form.scope)).status,403);
+    const history=await register('requests',{},form.scope);assert.doesNotMatch(await history.text(),/Nome reservado|only-b/);
+    assert.equal((await register('decision',{},form.scope)).status,404);
+    currentUser='admin';
+    assert.equal((await fetch(visitUrl+'/api/integrations/invoice-studio/projects',{method:'POST',headers:{Origin:visitUrl,'Content-Type':'application/json'},body:JSON.stringify({name:'Nome de ensaio'})})).status,409);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_projects')).rows[0].n,0);
+    currentUser='sales';
     await pool.query("DELETE FROM invoice_user_accounts WHERE user_id='sales'");
     whileReading=async()=>{whileReading=undefined;await service.grant('admin','sales','entity',local.A,'revoked');};
     const lostPortfolio=await fetch(portfolioUrl);assert.equal(lostPortfolio.status,409);assert.doesNotMatch(await lostPortfolio.text(),/Obra|PRIVATE|L-1/);

@@ -43,7 +43,7 @@ export function ProjectPortfolio({projectId}:{projectId?:string}){
  },[result,search,sort,access,projectId]);
  return <section aria-label="Lista de projetos" className="space-y-5">
   <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold">{projectId?'Acesso ao projeto':'Projetos'}</h1><p className="text-sm text-muted-foreground">{result?.isAdmin?'Todas as obras do InvoiceStudio.':'Obras das entidades a que tens acesso e obras que segues.'}</p></div>
-   <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setAccountOpen(v=>!v)} aria-expanded={accountOpen}>A minha conta InvoiceStudio</Button><Button variant="outline" onClick={()=>setRevision(n=>n+1)}>Atualizar projetos</Button></div>
+   <div className="flex flex-wrap gap-2">{!projectId && <Button asChild><Link href="/projetos/pedidos">Pedir projeto</Link></Button>}<Button variant="outline" onClick={()=>setAccountOpen(v=>!v)} aria-expanded={accountOpen}>A minha conta InvoiceStudio</Button><Button variant="outline" onClick={()=>setRevision(n=>n+1)}>Atualizar projetos</Button></div>
   </div>
   {accountOpen&&<Card><CardContent className="pt-5 space-y-3"><p className="text-sm text-muted-foreground">A ligação geral permite consultar esta lista. Associa a tua conta pessoal uma vez para reconhecer os teus acessos por seguidores.</p><InvoiceFollowedProjects accountOnly onAccountChange={()=>setRevision(n=>n+1)}/></CardContent></Card>}
   {!projectId&&<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

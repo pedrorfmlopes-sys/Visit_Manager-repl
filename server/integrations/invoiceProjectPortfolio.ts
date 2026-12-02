@@ -14,13 +14,10 @@ type Services={
  followers:{readProjects:(req:any)=>Promise<any[]>};
 };
 export function setupInvoiceProjectPortfolio(app:Express,services:Services){
- if(process.env.CONTACT_ACCESS_V2!=='true')return;
+
  const {query,connection,sourceIdentity,remote,origin,followers}=services;
  const fail=(message:string,status=409)=>Object.assign(Error(message),{status});
- app.get('/api/contact-access/project-cards',ensureAuthenticated,async(req:any,res)=>{
-  res.setHeader('Cache-Control','private, no-store');
-  try{
-   z.object({}).strict().parse(req.query);
+ async function readPortfolio(req:any) {
    const context=req.userContext,company=context.empresaId;
    if(!company)throw fail('Empresa obrigatória.',403);
    const config=await connection(company),source=await sourceIdentity(company,config);
@@ -56,9 +53,16 @@ export function setupInvoiceProjectPortfolio(app:Express,services:Services){
     selected.some(c=>currentMappings.get(c.kind+':'+c.sourceId)?.localId!==c.localId))
     throw fail('As permissões mudaram. Atualiza a lista de projetos.');
    const permitted=projectPublications(shared,freshAllowed,{});
-   res.json({items:projectPortfolioSummaries(index,new Set(permitted.map(p=>p.id)),followed),
+   return {items:projectPortfolioSummaries(index,new Set(permitted.map(p=>p.id)),followed),
     isAdmin:actor.userRole==='admin',directoryReady,
-    invoiceUrl:actor.userRole==='admin'?origin(config.public_url||config.base_url):undefined});
+    invoiceUrl:actor.userRole==='admin'?origin(config.public_url||config.base_url):undefined};
+ }
+ if(process.env.CONTACT_ACCESS_V2==='true')app.get('/api/contact-access/project-cards',ensureAuthenticated,async(req:any,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  try {
+   z.object({}).strict().parse(req.query);
+   res.json(await readPortfolio(req));
   }catch(e:any){res.status(e instanceof z.ZodError?400:e.status||500).json({message:e instanceof z.ZodError?'Consulta de projetos inválida.':e.status?e.message:'Não foi possível consultar os projetos.'});}
  });
+ return readPortfolio;
 }

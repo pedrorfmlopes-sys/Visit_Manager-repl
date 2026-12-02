@@ -25,6 +25,8 @@ declare module "http" {
   }
 }
 
+// Only the private registration upload accepts the base64 representation of a 5 MiB file.
+app.post("/api/project-requests/attachment", express.json({ limit: "7mb" }));
 app.use(
   express.json({
     limit: "2mb",
