@@ -338,6 +338,8 @@ export default function ContactoForm() {
               )}
             />
 
+            {!isEdit&&<DirectoryMatchNotice kind="person" values={form.watch()}/>}
+
             {/* Assigned User Field - Admin Only */}
             {isAdmin && (
               <FormField
@@ -491,7 +493,6 @@ export default function ContactoForm() {
               )}
             />
 
-            {!isEdit&&<DirectoryMatchNotice kind="person" values={form.watch()}/>}
             <div className="sticky bottom-20 pt-4">
               <Button
                 type="submit"

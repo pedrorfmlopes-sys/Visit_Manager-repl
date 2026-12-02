@@ -44,9 +44,9 @@ async function activeConnection(company:string){
 
 async function visibleIds(actor:Actor,kind:DirectoryKind,source:string):Promise<string[]> {
   const hasDirectory=await pool.query("SELECT to_regclass('invoice_directory_sources') IS NOT NULL AS ready");
-  if(!hasDirectory.rows[0].ready)return [];
   const table=kind==='entity'?entidades:contactos;
   const allowed=contactAccessWhere(kind,actor.empresaId,actor.userId,actor.userRole);
+  if(!hasDirectory.rows[0].ready)return [];
   const rows=await db.execute(sql`SELECT r.source_id FROM ${table}
     JOIN invoice_directory_records r ON r.local_id=${table.id} AND r.empresa_id=${table.empresaId}
     JOIN invoice_directory_sources s ON s.empresa_id=r.empresa_id
@@ -107,6 +107,14 @@ export function setupInvoiceDirectoryReview(app:Express,{personalRequest,sourceI
     return {enabled:true,scope:response.scope,items:[...exposed(result.entities,entityIds,nowEntities,kind==='person'?'Entidade · ':''),
       ...exposed(result.contacts,contactIds,nowContacts,'')]};
   }
+  async function alreadyImported(actor:Actor,kind:DirectoryKind,id:string){
+    const ready=await pool.query("SELECT to_regclass('invoice_directory_sources') IS NOT NULL AND to_regclass('invoice_directory_records') IS NOT NULL AS ready");
+    if(!ready.rows[0].ready)return false;
+    const source=await pool.query(`SELECT s.identity FROM invoice_directory_records r
+      JOIN invoice_directory_sources s ON s.empresa_id=r.empresa_id
+      WHERE r.empresa_id=$1 AND r.kind=$2 AND r.local_id=$3 AND r.status='active'`,[actor.empresaId,kind,id]);
+    return !!source.rows.length && source.rows[0].identity===await sourceIdentity(actor.empresaId);
+  }
   async function getJob(actor:Actor,kind:DirectoryKind,id:string):Promise<Job|null>{
     const rows=await pool.query('SELECT id,state,payload,result FROM invoice_jobs WHERE empresa_id=$1 AND id=$2 AND kind=$3',
       [actor.empresaId,jobKey(kind,id),'directory-review']);
@@ -128,7 +136,10 @@ export function setupInvoiceDirectoryReview(app:Express,{personalRequest,sourceI
   async function statusFor(req:Request,actor:Actor,kind:DirectoryKind,id:string){
     await record(actor,kind,id);
     const job=await getJob(actor,kind,id);
-    if(!job)return {enabled:!!await activeConnection(actor.empresaId)};
+    if(!job){
+      const enabled=!!await activeConnection(actor.empresaId);
+      return {enabled,alreadyLinked:enabled&&await alreadyImported(actor,kind,id)};
+    }
     if(job.payload.owner!==actor.userId)return {enabled:true,otherOwner:true};
     const cached=jobState(job);
     if(!job.payload.scope || !job.payload.delivery)return {enabled:true,receipt:cached};
@@ -139,6 +150,7 @@ export function setupInvoiceDirectoryReview(app:Express,{personalRequest,sourceI
       if(!row)return {enabled:true,receipt:cached};
       return {enabled:true,receipt:await remember(actor,job,job.id,row)};
     }catch(error){
+      await record(await actorFor(req),kind,id);
       return {enabled:true,receipt:{status:cached?.status??'local',message:'Estado atual por confirmar. '+(error instanceof Error?error.message:'Ligação indisponível.')}};
     }
   }
@@ -146,6 +158,7 @@ export function setupInvoiceDirectoryReview(app:Express,{personalRequest,sourceI
     const base=await activeConnection(actor.empresaId);
     if(!base)return {enabled:false};
     const data=await record(actor,kind,id);
+    if(await alreadyImported(actor,kind,id))throw problem('Esta ficha já existe no InvoiceStudio.',409);
     const key=jobKey(kind,id);
     await pool.query(`INSERT INTO invoice_jobs(id,empresa_id,kind,source_id,state,payload)
       VALUES($1,$2,'directory-review',$3,'local',$4) ON CONFLICT(id) DO NOTHING`,
@@ -195,7 +208,7 @@ export function setupInvoiceDirectoryReview(app:Express,{personalRequest,sourceI
       const answer=await submitReview(req,actor,kind,id);
       return answer.receipt && {...answer.receipt,...('items' in answer && answer.items?.length?{matches:answer.items.map(i=>i.name)}:{})};
     }
-    catch(error){return {status:'local',message:error instanceof Error?error.message:'Pedido por enviar.'};}
+    catch(error){return {status:'local',message:error instanceof Error && 'status' in error?error.message:'Verificação do InvoiceStudio por concluir. Abre a ficha para repetir.'};}
   };
   app.post('/api/directory-review/:action',ensureAuthenticated,async(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
@@ -220,7 +233,9 @@ export function setupInvoiceDirectoryReview(app:Express,{personalRequest,sourceI
       if(action==='candidates'){
         const input=z.union([selection,z.object({kind:recordKind,identity:identityFields}).strict()]).parse(req.body);
         const data='localId' in input?await record(actor,input.kind,input.localId):input.identity;
-        return res.json(await preview(req,actor,input.kind,data,'localId' in input?input.localId:'rascunho'));
+        const {enabled,items,scope}=await preview(req,actor,input.kind,data,'localId' in input?input.localId:'rascunho');
+        if('localId' in input)await record(await actorFor(req),input.kind,input.localId);
+        return res.json({enabled,items,scope});
       }
       if(action==='status'){const input=selection.parse(req.body);return res.json(await statusFor(req,actor,input.kind,input.localId));}
       if(action==='submit'){const input=selection.extend({scope}).parse(req.body);return res.json(await submitReview(req,actor,input.kind,input.localId,input.scope));}

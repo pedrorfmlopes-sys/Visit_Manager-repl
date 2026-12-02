@@ -120,6 +120,8 @@ test('published projects apply the sales user grants to the list, detail, client
     setupInvoiceStudio(app);
     const {registerContactAccessRoutes}=await import('../../server/routes/crm/contactAccessRoutes');
     await registerContactAccessRoutes(app);
+    (await import('../../server/routes/crm/entidadesRoutes')).registerEntidadesRoutes(app);
+    (await import('../../server/routes/crm/contactosRoutes')).contactosRoutes(app);
     visit=await serve(app);
     const endpoint=visit.url+'/api/contact-access/invoice-projects';
     const read=async(suffix='')=>{
@@ -154,12 +156,16 @@ test('published projects apply the sales user grants to the list, detail, client
     const visitUrl=visit.url;
     const post=(path:string,data:unknown)=>fetch(visitUrl+'/api/'+path,{method:'POST',
       headers:{Origin:visitUrl,'Content-Type':'application/json'},body:JSON.stringify(data)});
-    const entityResponse=await post('contact-access/submissions',{kind:'entity',name:'Novo nome VM',taxId:'500000001'});
+    const entityResponse=await post('entidades',{nome:'Novo nome VM',nif:'500000001',cidade:'Porto'});
     assert.equal(entityResponse.status,200);
     const orgDraft=await entityResponse.json();
-    assert.equal(orgDraft.state,'created');assert.equal(orgDraft.invoiceReview.status,'submitted',JSON.stringify(orgDraft));
+    assert.ok(orgDraft.id);assert.equal(orgDraft.invoiceReview.status,'submitted',JSON.stringify(orgDraft));
     assert.deepEqual(orgDraft.invoiceReview.matches,['Empresa A']);
     assert.deepEqual(directoryCalls.slice(-2),['candidates','submit']);
+    const imported={kind:'entity',localId:local.A};
+    assert.equal((await (await post('directory-review/status',imported)).json()).alreadyLinked,true);
+    const importScope=(await (await post('directory-review/candidates',imported)).json()).scope;
+    assert.equal((await post('directory-review/submit',{...imported,scope:importScope})).status,409);
     const requestId='directory-review:entity:'+orgDraft.id;
     assert.equal(directoryReceipts.size,1);
     const chosen={kind:'entity',localId:orgDraft.id};
@@ -175,8 +181,8 @@ test('published projects apply the sales user grants to the list, detail, client
     const mine=await (await post('directory-review/mine',{})).json();
     assert.equal(mine.items.find((i:any)=>i.localId===orgDraft.id)?.status,'approved');
     interruptDelivery=true;
-    const person=await (await post('contact-access/submissions',{kind:'person',name:'Pessoa autónoma',phone:'918111222'})).json();
-    assert.equal(person.state,'created');assert.equal(person.invoiceReview.status,'local');
+    const person=await (await post('contactos',{nome:'Pessoa autónoma',telemovel:'918111222'})).json();
+    assert.ok(person.id,JSON.stringify(person));assert.equal(person.invoiceReview.status,'local');
     const personChoice={kind:'person',localId:person.id};
     const personScope=(await (await post('directory-review/candidates',personChoice)).json()).scope;
     await pool.query('UPDATE contactos SET nome=$1 WHERE id=$2',['Nome corrigido',person.id]);
@@ -225,6 +231,9 @@ test('published projects apply the sales user grants to the list, detail, client
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_projects')).rows[0].n,0);
     currentUser='sales';
     await pool.query("DELETE FROM invoice_user_accounts WHERE user_id='sales'");
+    const unlinked=await (await post('contact-access/submissions',{kind:'entity',name:'Sem ligação pessoal'})).json();
+    assert.equal(unlinked.state,'created');assert.equal(unlinked.invoiceReview.status,'local');
+    assert.equal((await (await post('directory-review/status',{kind:'entity',localId:unlinked.id})).json()).receipt.status,'local');
     whileReading=async()=>{whileReading=undefined;await service.grant('admin','sales','entity',local.A,'revoked');};
     const lostPortfolio=await fetch(portfolioUrl);assert.equal(lostPortfolio.status,409);assert.doesNotMatch(await lostPortfolio.text(),/Obra|PRIVATE|L-1/);
     await service.grant('admin','sales','entity',local.A,'granted');

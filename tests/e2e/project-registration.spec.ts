@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.use({serviceWorkers:'block'});
+test.beforeEach(async({page})=>{await page.route('https://fonts.**',route=>route.abort());});
 
 test('a project request keeps its draft, native article, attachment and retry identity until Invoice confirms',async({page})=>{
   const scope='a'.repeat(64);
@@ -25,7 +26,7 @@ test('a project request keeps its draft, native article, attachment and retry id
     if(action.endsWith('/form'))return json(form);
     expect(route.request().headers()['x-visit-registration-scope']).toBe(scope);
     if(action.endsWith('/catalog'))return json({items:[item],hasMore:false,nextCursor:null});
-    if(action.endsWith('/candidates'))return json({items:[],reviewRequired:true});
+    if(action.endsWith('/candidates'))return json({items:body.registration.name==='Obra semelhante'?[{id:'p1',name:'Obra de teste existente',reference:'OB-01',reasons:['Nome semelhante']}]:[],reviewRequired:true});
     if(action.endsWith('/requests'))return json({items:user==='ana'?requests:[]});
     if(action.endsWith('/attachment')){
       uploads.push(body);return json({attachmentId:'anexo-1',filename:body.filename,size:3,mimeType:'text/plain'});
@@ -41,6 +42,9 @@ test('a project request keeps its draft, native article, attachment and retry id
   await page.goto('/projetos',{waitUntil:'domcontentloaded'});
   await page.getByRole('link',{name:'Pedir projeto'}).click();
   await page.getByRole('button',{name:'Novo pedido'}).click();
+  await page.getByLabel('Nome do projeto').fill('Obra semelhante');
+  await expect(page.getByText('Obra de teste existente · OB-01')).toBeVisible();
+  expect(submissions).toHaveLength(0);
   await page.getByLabel('Nome do projeto').fill('Obra fictícia');
   await page.getByLabel('Localidade').fill('Porto');
   await page.getByLabel('Indicações sobre os artigos').fill('Texto da visita');

@@ -55,7 +55,7 @@ export function MyDirectoryReviews({refresh}:{refresh:number}){
 
 export function InvoiceDirectoryReview({kind,localId}:{kind:DirectoryKind;localId:string}){
   const [revision,setRevision]=useState(0),[busy,setBusy]=useState(false);
-  const [state,setState]=useState<{enabled:boolean;otherOwner?:boolean;receipt?:DirectoryReceipt}|null>(null);
+  const [state,setState]=useState<{enabled:boolean;otherOwner?:boolean;alreadyLinked?:boolean;receipt?:DirectoryReceipt}|null>(null);
   const [preview,setPreview]=useState<DirectoryPreview|null>(null),[message,setMessage]=useState('');
   useEffect(()=>{
     const controller=new AbortController();
@@ -80,13 +80,14 @@ export function InvoiceDirectoryReview({kind,localId}:{kind:DirectoryKind;localI
   }
   return <section className="space-y-2 rounded-md border p-4" aria-label="Validação no InvoiceStudio">
     <h3 className="font-medium">Validação no InvoiceStudio</h3>
+    {state?.alreadyLinked&&<p>Esta ficha já existe no InvoiceStudio.</p>}
     {state?.otherOwner&&<p>Outro utilizador do VM já acompanha o pedido desta ficha.</p>}
     {receipt&&<p role="status">{directoryStates[receipt.status]}{receipt.message?' · '+receipt.message:''}</p>}
     {message&&<p role="status">{message}</p>}
     {preview&&<div>{preview.items.length?<><p>Possíveis correspondências</p><ul>{preview.items.map((item,i)=><li key={i}>{item.name} · {item.reasons.join(', ')}</li>)}</ul></>:
       <p>Nenhuma ficha semelhante visível. O administrador volta a verificar no InvoiceStudio.</p>}</div>}
     <div className="flex flex-wrap gap-2">
-      {state&&!state.otherOwner&&(!receipt||['local','needs_information'].includes(receipt.status))&&<Button type="button" disabled={busy} onClick={()=>void act()}>
+      {state&&!state.otherOwner&&!state.alreadyLinked&&(!receipt||['local','needs_information'].includes(receipt.status))&&<Button type="button" disabled={busy} onClick={()=>void act()}>
         {preview?'Enviar pedido para aprovação':'Verificar se já existe no InvoiceStudio'}</Button>}
       <Button type="button" variant="outline" disabled={busy} onClick={()=>setRevision(n=>n+1)}>Atualizar estado</Button>
       {!!message&&<Link className="underline" href="/projetos?conta=pessoal">A minha conta InvoiceStudio</Link>}

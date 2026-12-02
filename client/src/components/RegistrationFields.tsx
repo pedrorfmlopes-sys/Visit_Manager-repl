@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { registrationApi } from '@/lib/registrationApi';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RegistrationArticles } from './RegistrationArticles';
@@ -8,6 +9,27 @@ import type { Draft, RegistrationData } from '@/lib/projectRequestDrafts';
 type Props = {draft:Draft;definition:RegistrationForm|null;online:boolean;change:(patch:Partial<Draft>)=>void};
 const selectStyle='block w-full rounded-md border bg-background p-2';
 const grid='grid gap-4 sm:grid-cols-2';
+
+function SimilarProjectNotice({registration,scope}:{registration:RegistrationData;scope?:string}){
+  const {name,city,reference,entityId,contactName,contactEmail}=registration;
+  const identity=JSON.stringify({name,city,reference,entityId,contactName,contactEmail});
+  const [last,setLast]=useState<{key:string;names:string[]}|null>(null);
+  useEffect(()=>{
+    if(!scope || !Object.values(JSON.parse(identity) as Record<string,string>).some(value=>value.trim().length>=2))return;
+    const controller=new AbortController();
+    const timer=setTimeout(async()=>{
+      try{
+        const result=await registrationApi<{items:{name:string;reference:string}[]}>('candidates',{registration:JSON.parse(identity)},scope,controller.signal);
+        if(!controller.signal.aborted)setLast({key:scope+identity,names:result.items.map(i=>[i.name,i.reference].filter(Boolean).join(' · '))});
+      }catch{if(!controller.signal.aborted)setLast(null);}
+    },500);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[identity,scope]);
+  if(!scope || last?.key!==scope+identity || !last.names.length)return null;
+  return <div role="status" className="space-y-1 rounded-md border p-3 text-sm"><p className="font-medium">Já existem obras com dados semelhantes</p>
+    <ul className="list-disc pl-5">{last.names.map((name,i)=><li key={i}>{name}</li>)}</ul>
+    <p>O administrador do InvoiceStudio pode associar o teu pedido a uma destas obras.</p></div>;
+}
 
 export function RegistrationFields({draft,definition,online,change}:Props) {
   const [otherBrand,setOtherBrand]=useState('');
@@ -32,6 +54,7 @@ export function RegistrationFields({draft,definition,online,change}:Props) {
   const check=(key:'brands'|'workTypes',item:string)=><label key={item} className="flex items-center gap-2">
     <input type="checkbox" checked={data[key].includes(item)} onChange={()=>toggle(key,item)}/>{item}</label>;
   return <div className="space-y-5">
+    <SimilarProjectNotice registration={data} scope={online?definition?.scope:undefined}/>
     <div className={grid}>{textField('name','Nome do projeto','text',true)}{textField('city','Localidade','text',true)}
       {definition && <label>{label('phase','Fase do projeto')}<select className={selectStyle} value={data.phase} onChange={e=>setField('phase',e.target.value)}>
         {definition.phases.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></label>}

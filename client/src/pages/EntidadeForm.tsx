@@ -818,6 +818,8 @@ export default function EntidadeForm() {
               )}
             />
 
+            {!isEdit&&<DirectoryMatchNotice kind="entity" values={form.watch()}/>}
+
             <FormField
               control={form.control}
               name="nif"
@@ -1266,7 +1268,6 @@ export default function EntidadeForm() {
               )}
             />
 
-            {!isEdit&&<DirectoryMatchNotice kind="entity" values={form.watch()}/>}
             <div className="sticky bottom-20 pt-4">
               <Button
                 type="submit"
