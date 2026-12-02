@@ -40,3 +40,8 @@ export const entityProjectIndex = z.object({items:z.array(z.object({
 export type EntityProjectSummary = z.infer<typeof entityProjectIndex>['items'][number] & {
   access:'restricted'|'contacts'|'followers';
 };
+
+export function projectPageUrl(project: Pick<EntityProjectSummary,'id'|'access'>) {
+  const query=project.access==='followers'?'?acesso=seguidores':project.access==='restricted'?'?acesso=resumo':'';
+  return '/projetos/'+encodeURIComponent(project.id)+query;
+}

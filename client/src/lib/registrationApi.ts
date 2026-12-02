@@ -7,7 +7,8 @@ export async function registrationApi<T>(action: string, input: unknown, scope?:
   if (!response.ok || !result) {
     const errors:unknown[] = Array.isArray(result?.fieldErrors) ? result.fieldErrors : Object.values(result?.fieldErrors ?? {});
     const messages=errors.flat().map(item=>typeof item==='string'?item:item && typeof item==='object' && 'message' in item && typeof item.message==='string'?item.message:'').filter(Boolean);
-    throw new Error([result?.message || 'O InvoiceStudio está indisponível. Tenta novamente.',...Array.from(new Set(messages))].join(' '));
+    const primary=result?.message || 'O InvoiceStudio está indisponível. Tenta novamente.';
+    throw new Error(Array.from(new Set([primary,...messages])).join(' '));
   }
   return result as T;
 }

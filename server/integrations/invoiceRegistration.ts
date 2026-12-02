@@ -1,12 +1,13 @@
 import type { Express, Request } from 'express';
 import { z } from 'zod';
+import type {EntityProjectSummary} from '../../shared/publishedProjects';
 import { ensureAuthenticated } from '../authContext';
 
 type PersonalReply = {result: any; scope: string};
 type Services = {
   personalRequest: (req:Request, action:string, body:unknown, optional:boolean, expectedScope?:string) => Promise<PersonalReply | null>;
   entityIds: (req:Request) => Promise<Set<string> | null>;
-  portfolio: (req:Request) => Promise<{items:{id:string;access:string}[]}>;
+  portfolio: (req:Request) => Promise<{items:EntityProjectSummary[]}>;
 };
 const id = z.string().min(1).max(500);
 const scope = z.string().regex(/^[a-f0-9]{64}$/);
@@ -15,13 +16,13 @@ const article = z.object({
   description:z.string(), finishCode:z.string().nullish().transform(v=>v ?? ''),
   finish:z.string().nullish().transform(v=>v ?? ''), unit:z.string(),
 });
-const query = z.object({query:z.string().trim().min(2).max(200),brand:z.string().max(200).optional(),
+const query = z.object({query:z.string().trim().min(2).max(160),brand:z.string().max(200).optional(),
   cursor:z.string().max(1000).nullable().optional(),limit:z.number().int().min(1).max(40).optional()}).strict();
 const registration = z.record(z.string(),z.unknown());
-const line = z.object({catalogId:id,variantId:z.string().max(500).nullable(),quantity:z.number().positive().finite(),unit:id}).strict();
+const line = z.object({catalogId:id,variantId:z.string().max(500).nullable(),quantity:z.number().positive().max(1000000000).finite(),unit:id}).strict();
 const submit = z.object({sourceId:id,idempotencyKey:id,definitionVersion:id,expectedRevision:z.number().int().nonnegative().optional(),
   registration,lines:z.array(line).max(100),attachmentIds:z.array(id).max(5).optional(),requestProtection:z.boolean()}).strict();
-const upload = z.object({sourceId:id,filename:z.string().min(1).max(255),mimeType:z.enum(['application/pdf','text/plain','image/jpeg','image/png']),
+const upload = z.object({sourceId:id,filename:z.string().min(1).max(180),mimeType:z.enum(['application/pdf','text/plain','image/jpeg','image/png']),
   dataBase64:z.string().min(1).max(4*Math.ceil(5*1024*1024/3))}).strict();
 const problem = (message:string,status:number) => Object.assign(new Error(message),{status});
 
@@ -77,11 +78,13 @@ export function setupInvoiceRegistration(app:Express, services:Services) {
           await call('candidates',{registration:input.registration});
           await checkEntity(req,input.registration);
           const {result} = await call(action,input);
-          const row=result.request;
-          if(row?.project && !(await portfolio(req)).items.some(p=>p.id===row.project.id)) {
-            return res.json({request:{...row,project:undefined}});
-          }
-          return res.json({request:row});
+          const receipt=z.object({id,sourceId:id,name:z.string().optional(),revision:z.number().int().positive(),
+            status:z.literal('submitted'),submittedAt:z.string(),updatedAt:z.string(),message:z.string(),
+            project:z.object({id}).nullish()}).safeParse(result?.request);
+          if(!receipt.success || receipt.data.sourceId!==input.sourceId)throw problem('O InvoiceStudio não confirmou este pedido. Atualiza o estado ou repete o envio.',502);
+          const row=receipt.data;
+          const project=row.project ? (await portfolio(req)).items.find(p=>p.id===row.project!.id) : undefined;
+          return res.json({request:{...row,project}});
         }
         case 'requests': {
           const input = z.object({sourceId:id.optional()}).strict().parse(req.body);
@@ -93,8 +96,8 @@ export function setupInvoiceRegistration(app:Express, services:Services) {
             if (entity && allowed && !allowed.has(entity)) throw problem('O acesso à entidade deste pedido mudou.',403);
           }
           // An approval does not grant portfolio access or expose the name of a matched private project.
-          const visible = items.some(item => item.project) ? new Set((await portfolio(req)).items.map(p=>p.id)) : null;
-          return res.json({items:items.map(item => ({...item,project:visible?.has((item.project as {id?:string})?.id ?? '') ? item.project : undefined}))});
+          const visible = items.some(item => item.project) ? new Map((await portfolio(req)).items.map(p=>[p.id,p])) : null;
+          return res.json({items:items.map(item => ({...item,project:visible?.get((item.project as {id?:string})?.id ?? '')}))});
         }
         default: throw problem('Operação inexistente.',404);
       }

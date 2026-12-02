@@ -15,9 +15,19 @@ export function RegistrationFields({draft,definition,online,change}:Props) {
   const data=draft.registration, protection=draft.requestProtection;
   const setField=(key:string,value:RegistrationData[string])=>change({registration:{...data,[key]:value}});
   const label=(key:string,fallback:string)=>definition?.fields.find(f=>f.key===key)?.label || fallback;
-  const textField=(key:string,fallback:string,type='text',required=false)=><label key={key} className="block space-y-1">
-    <span>{label(key,fallback)}{required?' *':''}</span><Input type={type} required={required} maxLength={definition?.fields.find(f=>f.key===key)?.maxLength} value={String(data[key] || '')}
-      onChange={event=>setField(key,event.target.value)}/></label>;
+  function textField(key:string,fallback:string,type='text',required=false) {
+    const field=definition?.fields.find(f=>f.key===key);
+    const mandatory=required || !!field?.required;
+    const value=String(data[key] || '');
+    return <label key={key} className="block space-y-1">
+      <span>{field?.label||fallback}{mandatory?' *':''}</span>
+      {field?.type==='textarea' || key==='notes' ? <textarea className={selectStyle} required={mandatory} maxLength={field?.maxLength}
+        value={value} onChange={event=>setField(key,event.target.value)}/> :
+        <Input type={type==='email'?'email':field?.type||type} required={mandatory} maxLength={field?.maxLength}
+          max={key==='workSince'?new Date().toISOString().slice(0,7):undefined}
+          value={value} onChange={event=>setField(key,event.target.value)}/>}
+    </label>;
+  }
   const toggle=(key:'brands'|'workTypes',value:string)=>setField(key,data[key].includes(value)?data[key].filter(i=>i!==value):[...data[key],value]);
   const check=(key:'brands'|'workTypes',item:string)=><label key={item} className="flex items-center gap-2">
     <input type="checkbox" checked={data[key].includes(item)} onChange={()=>toggle(key,item)}/>{item}</label>;
@@ -38,7 +48,8 @@ export function RegistrationFields({draft,definition,online,change}:Props) {
             if(!data.brands.some(b=>b.toLocaleLowerCase()===entered.toLocaleLowerCase()))setField('brands',[...data.brands,entered]);setOtherBrand('');}}>Adicionar marca</Button></div>
       </fieldset>
       <label className="flex items-center gap-2"><input type="checkbox" disabled={!definition.permissions.canRequestProtection} checked={protection} onChange={e=>change({requestProtection:e.target.checked})}/>Quero pedir proteção</label>
-      {protection && <p>O distribuidor confirma a declaração na sua área do InvoiceStudio. A proteção é analisada separadamente.</p>}
+      {protection && <div className="space-y-2"><p>O distribuidor confirma a declaração na sua área do InvoiceStudio. A proteção é analisada separadamente.</p>
+        <details><summary className="cursor-pointer">Ler a declaração do distribuidor</summary><p className="py-2">{definition.declaration.text}</p></details></div>}
       <details className="space-y-4 rounded-md border p-4" key={protection?'protecao':'simples'} open={protection || undefined}>
         <summary className="cursor-pointer font-medium">Completar informação da obra</summary>
         <div className={grid}>{textField('contactName','Nome do contacto','text',protection)}{textField('contactEmail','Email para resposta','email',protection)}</div>
@@ -48,14 +59,14 @@ export function RegistrationFields({draft,definition,online,change}:Props) {
             <select className={selectStyle} value={answer.status} onChange={e=>setField(field.key,{...answer,status:e.target.value as typeof answer.status})}>
               <option value="known">Tenho esta informação</option><option value="unknown">Ainda desconhecido</option>{field.allowNA&&<option value="na">Não aplicável</option>}</select></label>
             <label>{answer.status==='known'?field.label:'Motivo'}<Input required={protection} type={answer.status==='known' && field.type==='month'?'month':'text'}
-              value={answer.status==='known'?answer.value:answer.reason} onChange={e=>setField(field.key,{...answer,[answer.status==='known'?'value':'reason']:e.target.value})}/></label></div>;
+              maxLength={answer.status==='known'?4000:1000} value={answer.status==='known'?answer.value:answer.reason} onChange={e=>setField(field.key,{...answer,[answer.status==='known'?'value':'reason']:e.target.value})}/></label></div>;
         })}
         <fieldset className="space-y-2"><legend className="font-medium">Trabalho desenvolvido</legend>
           <div className="flex flex-wrap gap-3">{definition.workOptions.map(w=>check('workTypes',w))}</div>
           <div className={grid}>{textField('workSince','Desde quando acompanha o projeto?','month',protection)}{textField('workingWith','Com quem está a trabalhar?','text',protection)}</div>
           {textField('workDescription','Descrição do trabalho','text',protection&&data.workTypes.includes('Outro'))}
         </fieldset>
-        <label className="block">Observações<textarea className={selectStyle} value={data.notes} onChange={e=>setField('notes',e.target.value)}/></label>
+        {textField('notes','Observações')}
         <label className="block">Anexos opcionais<Input type="file" multiple accept={definition.attachmentPolicy.mimeTypes.join(',')} onChange={e=>{
           const files=Array.from(e.target.files??[]);e.target.value='';
           if(files.length+draft.attachments.length>definition.attachmentPolicy.maxFiles){setFileError('Atingiste o limite de anexos deste pedido.');return;}
@@ -70,10 +81,10 @@ export function RegistrationFields({draft,definition,online,change}:Props) {
       <fieldset className="space-y-3 rounded-md border p-4"><legend className="px-1 font-medium">Artigos e quantidades</legend>
         <label className="flex items-center gap-2"><input type="checkbox" checked={answerFor(data,'articles').status==='unknown'}
           disabled={draft.lines.length>0} onChange={e=>setField('articles',{...answerFor(data,'articles'),status:e.target.checked?'unknown':'known'})}/>Artigos ainda desconhecidos</label>
-        {answerFor(data,'articles').status==='unknown' ? <label>Motivo<Input value={answerFor(data,'articles').reason} required={protection}
+        {answerFor(data,'articles').status==='unknown' ? <label>Motivo<Input maxLength={1000} value={answerFor(data,'articles').reason} required={protection}
           onChange={e=>setField('articles',{...answerFor(data,'articles'),reason:e.target.value})}/></label> :
           <div className="space-y-3"><label className="block">Indicações sobre os artigos (opcional)
-            <textarea className={selectStyle} value={answerFor(data,'articles').value} onChange={e=>setField('articles',{...answerFor(data,'articles'),value:e.target.value})}/></label>
+            <textarea className={selectStyle} maxLength={4000} value={answerFor(data,'articles').value} onChange={e=>setField('articles',{...answerFor(data,'articles'),value:e.target.value})}/></label>
             <RegistrationArticles scope={definition.scope} lines={draft.lines} disabled={!online || !definition.permissions.canUseCatalog} onChange={lines=>change({lines})}/></div>}
       </fieldset>
     </>}

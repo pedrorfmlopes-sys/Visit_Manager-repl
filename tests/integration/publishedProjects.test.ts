@@ -71,7 +71,8 @@ test('published projects apply the sales user grants to the list, detail, client
     if(action==='form')return res.json({contract:'invoice-registration/v1',entities:[{id:'A',name:'Empresa A'},{id:'B',name:'Empresa B'}]});
     if(action==='catalog')return res.json({items:[{id:'art',variantId:'azul',brand:'Marca',reference:'ART',description:'Azul',unit:'m²',price:999}],hasMore:false});
     if(action==='candidates')return res.json({items:['obra','only-b','locked'].map(id=>({id,name:'Projeto '+id,reference:'',reasons:['Morada semelhante']}))});
-    if(action==='submit')return res.json({request:{id:'req',status:'submitted',sourceId:req.body.sourceId}});
+    if(action==='submit')return res.json({request:{id:'req',status:'submitted',revision:1,submittedAt:'2026-12-02',updatedAt:'2026-12-02',message:'',
+      sourceId:req.body.sourceId==='broken-receipt'?'other':req.body.sourceId}});
     if(action==='requests')return res.json({items:[{id:'req',sourceId:'draft',status:'approved_associated',project:{id:'only-b',name:'Nome reservado'}}]});
     return res.sendStatus(404);
   });
@@ -149,6 +150,7 @@ test('published projects apply the sales user grants to the list, detail, client
     const save=await register('submit',submission,form.scope);
     assert.equal(save.status,200);assert.equal((await save.json()).request.status,'submitted');
     assert.deepEqual(registrationCalls.slice(-2),['candidates','submit']);
+    assert.equal((await register('submit',{...submission,sourceId:'broken-receipt'},form.scope)).status,502);
     assert.equal((await register('submit',{...submission,registration:{entityId:'B'}},form.scope)).status,403);
     const history=await register('requests',{},form.scope);assert.doesNotMatch(await history.text(),/Nome reservado|only-b/);
     assert.equal((await register('decision',{},form.scope)).status,404);

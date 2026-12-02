@@ -38,7 +38,7 @@ test('a project request keeps its draft, native article, attachment and retry id
     }
     return json({},404);
   });
-  await page.goto('/projetos');
+  await page.goto('/projetos',{waitUntil:'domcontentloaded'});
   await page.getByRole('link',{name:'Pedir projeto'}).click();
   await page.getByRole('button',{name:'Novo pedido'}).click();
   await page.getByLabel('Nome do projeto').fill('Obra fictícia');
@@ -52,13 +52,20 @@ test('a project request keeps its draft, native article, attachment and retry id
   await page.getByRole('button',{name:'Guardar rascunho'}).click();
   await expect(page.getByText('Rascunho guardado neste dispositivo.')).toBeVisible();
 
-  user='bruno';await page.reload();
+  user='bruno';await page.reload({waitUntil:'domcontentloaded'});
   await expect(page.getByText('Sem pedidos submetidos.')).toBeVisible();
   await expect(page.getByRole('button',{name:'Continuar rascunho'})).toHaveCount(0);
-  user='ana';await page.reload();
+  user='ana';await page.reload({waitUntil:'domcontentloaded'});
   await page.getByRole('button',{name:'Continuar rascunho'}).click();
   await expect(page.getByLabel('Quantidade (m²)')).toHaveValue('2.5');
   await expect(page.getByLabel('Indicações sobre os artigos')).toHaveValue('Texto da visita');
+  await page.context().setOffline(true);
+  await expect(page.getByRole('button',{name:'Pesquisar obras semelhantes'})).toBeDisabled();
+  await page.getByLabel('Referência própria').fill('Visita sem ligação');
+  await page.getByRole('button',{name:'Guardar rascunho'}).click();
+  await expect(page.getByText('Rascunho guardado neste dispositivo.')).toBeVisible();
+  expect(submissions).toHaveLength(0);
+  await page.context().setOffline(false);
   await page.getByRole('button',{name:'Pesquisar obras semelhantes'}).click();
   await expect(page.getByText(/Nenhuma correspondência visível/)).toBeVisible();
   await page.getByRole('button',{name:'Enviar para aprovação'}).click();
@@ -68,6 +75,7 @@ test('a project request keeps its draft, native article, attachment and retry id
   expect(submissions).toHaveLength(2);expect(submissions[1]).toEqual(submissions[0]);
   expect(submissions[1].lines).toEqual([{catalogId:'art1',variantId:'azul',quantity:2.5,unit:'m²'}]);
   expect(submissions[1].registration.articles.value).toBe('Texto da visita');
+  expect(submissions[1].registration.reference).toBe('Visita sem ligação');
   expect(uploads).toHaveLength(1);expect(submissions[1].attachmentIds).toEqual(['anexo-1']);
   await expect(page.getByRole('button',{name:'Aprovar',exact:true})).toHaveCount(0);
   const correction={...requests[0],status:'needs_information',revision:2,message:'Confirma a localidade.',

@@ -6,11 +6,10 @@ import {Input} from '@/components/ui/input';
 import {Card,CardContent,CardHeader,CardTitle} from '@/components/ui/card';
 import {InvoiceFollowedProjects} from './InvoiceFollowedProjects';
 import {useAuth} from '@/hooks/useAuth';
-import type {EntityProjectSummary} from '@shared/publishedProjects';
+import {projectPageUrl, type EntityProjectSummary} from '@shared/publishedProjects';
 
 type Result={items:EntityProjectSummary[];isAdmin:boolean;directoryReady:boolean;invoiceUrl?:string};
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-PT');
-const href=(p:EntityProjectSummary)=>'/projetos/'+encodeURIComponent(p.id)+(p.access==='followers'?'?acesso=seguidores':p.access==='restricted'?'?acesso=resumo':'');
 
 export function ProjectPortfolio({projectId}:{projectId?:string}){
  const {user}=useAuth();
@@ -56,7 +55,7 @@ export function ProjectPortfolio({projectId}:{projectId?:string}){
    {!projects.length&&<p>{projectId?'Projeto indisponível nesta consulta.':result.items.length?'Não há projetos que correspondam à pesquisa e aos filtros.':'Ainda não há projetos disponíveis para a tua conta.'}</p>}
    {!result.directoryReady&&!result.isAdmin&&<p className="text-sm text-muted-foreground">Para incluir as obras das entidades, pede ao administrador que confirme a importação dos contactos desta ligação.</p>}
    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{projects.map(p=><Card key={p.id} className="flex flex-col overflow-hidden" role="article" aria-label={p.name}>
-    <Link href={href(p)} className="block flex-1 rounded-t-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary hover:bg-muted/40">
+    <Link href={projectPageUrl(p)} className="block flex-1 rounded-t-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary hover:bg-muted/40">
      <CardHeader><Building2 size={20} aria-hidden="true"/><CardTitle className="text-lg break-words">{p.name}</CardTitle>{p.reference&&<p className="text-sm text-muted-foreground">Referência: {p.reference}</p>}</CardHeader>
      <CardContent className="space-y-3"><p className="flex items-center gap-2 text-sm">{p.access==='restricted'?<><LockKeyhole size={16} aria-hidden="true"/>Sem acesso aos detalhes</>:p.access==='followers'?'Acesso por seguidores':'Conteúdos partilhados contigo'}</p><p className="font-medium text-sm underline">{p.access==='restricted'?'Ver acesso ao projeto':'Abrir projeto'}</p></CardContent>
     </Link>

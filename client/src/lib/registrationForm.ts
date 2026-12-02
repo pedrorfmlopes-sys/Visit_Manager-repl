@@ -1,4 +1,5 @@
 import type { Answer, RegistrationData, Draft } from './projectRequestDrafts';
+import type { EntityProjectSummary } from '@shared/publishedProjects';
 import type { SelectedArticle } from './registrationApi';
 
 export type FormField = { key:string;label:string;type?:string;required?:boolean;maxLength?:number };
@@ -12,7 +13,7 @@ export type RegistrationForm = {
 };
 export type RemoteRequest = {
   id:string;sourceId:string;revision:number;status:'submitted'|'needs_information'|'approved_created'|'approved_associated'|'rejected';
-  submittedAt:string;updatedAt:string;message:string;name?:string;project?:{id:string;name:string};
+  submittedAt:string;updatedAt:string;message:string;name?:string;project?:EntityProjectSummary;
   registration?:RegistrationData;lines?:(Omit<SelectedArticle,'id'|'quantity'> & {catalogId:string;quantity:number})[];attachments?:{attachmentId:string;filename:string}[];
   requestProtection?:boolean;definitionVersion?:string;
 };

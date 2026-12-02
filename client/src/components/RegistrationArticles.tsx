@@ -35,7 +35,7 @@ export function RegistrationArticles({lines, onChange, disabled, scope}: Props) 
 
   return <div className="space-y-3">
     <label className="block space-y-1">Pesquisar no catálogo do InvoiceStudio
-      <Input value={query} disabled={disabled} placeholder="Marca, referência, descrição ou acabamento"
+      <Input value={query} maxLength={160} disabled={disabled} placeholder="Marca, referência, descrição ou acabamento"
         onChange={event => { setResults(null); setQuery(event.target.value); setCursor(null); }} />
     </label>
     {message && <p role="status">{message}</p>}
@@ -58,7 +58,7 @@ export function RegistrationArticles({lines, onChange, disabled, scope}: Props) 
         return <li key={key} className="flex flex-wrap items-end gap-3 py-2">
           <div className="min-w-36 flex-1"><strong>{line.brand} · {line.reference}</strong>
             <p>{line.description} {line.finish || line.finishCode}</p></div>
-          <label>Quantidade ({line.unit})<Input type="number" step="any" min="0" className="w-28" value={line.quantity}
+          <label>Quantidade ({line.unit})<Input type="number" step="any" min="0" max={1000000000} className="w-28" value={line.quantity}
             onChange={e => onChange(lines.map(item => articleKey(item) === key ? {...item,quantity:e.target.value} : item))}/></label>
           <Button type="button" variant="ghost" onClick={() => onChange(lines.filter(item => articleKey(item) !== key))}>Retirar</Button>
         </li>;

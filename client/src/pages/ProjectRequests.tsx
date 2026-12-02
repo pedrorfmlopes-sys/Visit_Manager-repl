@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'wouter';
+import {projectPageUrl} from '@shared/publishedProjects';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { RegistrationFields } from '@/components/RegistrationFields';
@@ -119,6 +120,8 @@ function RequestWorkspace({owner}:{owner:string}) {
       definitionVersion:current.definitionVersion,expectedRevision:current.revision,registration:registrationPayload(current,definition),
       lines:current.lines.map(l=>({catalogId:l.id,variantId:l.variantId,quantity:Number(l.quantity),unit:l.unit})),
       attachmentIds:current.attachments.map(a=>a.attachmentId),requestProtection:current.requestProtection},current.scope);
+    if(result.request?.sourceId!==current.sourceId || result.request.status!=='submitted' || !result.request.id)
+      throw Error('O InvoiceStudio não confirmou este pedido. Atualiza o estado ou repete o envio.');
     await finishDraft(current);
     setRemote(old=>[result.request,...old.filter(r=>r.sourceId!==result.request.sourceId)]);
     setDraft(null);setDirty(false);setCandidates(null);setRevision(n=>n+1);setMessage('Pedido enviado para aprovação no InvoiceStudio.');
@@ -144,7 +147,7 @@ function RequestWorkspace({owner}:{owner:string}) {
             <p>Nenhuma correspondência visível na tua conta. O administrador volta a verificar no InvoiceStudio.</p>}</div>}
         <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!online||!definition?.permissions.canSubmit}>{candidates===null?'Pesquisar obras semelhantes':'Enviar para aprovação'}</Button>
           <Button type="button" variant="outline" onClick={()=>void run(async()=>{await persist(draft);setMessage('Rascunho guardado neste dispositivo.');})}>Guardar rascunho</Button>
-          <Button type="button" variant="ghost" onClick={()=>{if(!dirty||window.confirm('Fechar sem guardar as alterações ao rascunho?')){setDraft(null);setDirty(false);}}}>Fechar</Button></div>
+          <Button type="button" variant="ghost" onClick={()=>{if(!dirty||window.confirm('Fechar sem guardar as alterações ao rascunho?')){setDraft(null);setDirty(false);setRevision(n=>n+1);}}}>Fechar</Button></div>
       </fieldset></form></CardContent></Card> : <>
       {!!visibleDrafts.length &&
         <Card><CardHeader><CardTitle>Rascunhos neste dispositivo</CardTitle></CardHeader><CardContent className="space-y-2">
@@ -157,7 +160,7 @@ function RequestWorkspace({owner}:{owner:string}) {
         {remote.map(r=><article key={r.id} className="space-y-1 py-3"><h3 className="font-medium">{r.name||r.registration?.name||'Pedido de '+new Date(r.submittedAt).toLocaleDateString('pt-PT')}</h3>
           <p>{stateNames[r.status]}</p>{r.message && <p>{r.message}</p>}
           {r.status==='needs_information' && <Button variant="outline" disabled={busy} onClick={()=>void run(()=>resume(r))}>Responder ao pedido</Button>}
-          {r.project?.id && <Link className="underline" href={'/projetos/'+encodeURIComponent(r.project.id)+'?acesso=resumo'}>Consultar a obra</Link>}
+          {r.project?.id && <Link className="underline" href={projectPageUrl(r.project)}>Consultar a obra</Link>}
         </article>)}</CardContent></Card>
     </>}
   </main>;
